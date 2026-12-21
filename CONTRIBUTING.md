@@ -2,6 +2,9 @@
 
 Thanks for helping. New labels are the most useful contribution.
 
+Installomatic is licensed under the [Apache License 2.0](LICENSE). By contributing, you agree that
+your contributions are licensed under it too.
+
 ## Adding or fixing a label
 
 1. Read [Writing a Label](docs/wiki/Writing-a-Label.md) and [Sources](docs/wiki/Sources.md).

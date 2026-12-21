@@ -84,4 +84,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). New labels are welcome.
 
 ## License
 
-Not yet licensed. A license will be added before the repository is made public.
+[Apache License 2.0](LICENSE).
