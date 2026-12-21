@@ -1,0 +1,94 @@
+# Things that change the device. All of them throw on failure; output goes through Write-Output
+# only (a tool like PDQ Connect may fail a step on anything written to the error stream).
+
+function Save-ImInstaller {
+  # Downloads to Folder and checks it before anything runs it. Publisher check needs a Valid
+  # Authenticode signature whose subject matches the label's Publisher regex. The sha256 check
+  # compares against the source's hash (weaker: same third party as the URL).
+  param([hashtable]$Label, $Release, [string]$Folder)
+  $name = [Uri]::UnescapeDataString(([Uri]$Release.Url).Segments[-1])
+  if (-not $name -or $name -eq '/') { $name = 'installer.' + $Label.Installer.Type }
+  $file = Join-Path $Folder $name
+  Write-Output "Downloading $($Release.Url)"
+  Invoke-WebRequest -Uri $Release.Url -OutFile $file -UseBasicParsing
+  Test-ImInstaller $Label $Release $file
+  $script:ImDownloaded = $file
+}
+
+function Test-ImInstaller {
+  param([hashtable]$Label, $Release, [string]$File)
+  $checked = $false
+  if ($Label.Verify -eq 'sha256' -or $Label.Sha256Check) {
+    if (-not $Release.Sha256) { throw 'The label wants a sha256 check, but the source gave no hash.' }
+    $h = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash
+    if ($h -ne $Release.Sha256.ToUpper()) { throw "Installer hash mismatch: got $h, source says $($Release.Sha256)." }
+    Write-Output "SHA256 matches the source ($h). Note: the installer is checked against the source's hash, not a signature."
+    $checked = $true
+  }
+  if ($Label.Publisher) {
+    $sig = Get-AuthenticodeSignature -FilePath $File
+    $subject = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '' }
+    if ($sig.Status -ne 'Valid' -or $subject -notmatch $Label.Publisher) {
+      throw "Installer signature not trusted: $($sig.Status) / '$subject' (expected a Valid signature matching '$($Label.Publisher)')."
+    }
+    Write-Output "Signature Valid: $subject"
+    $checked = $true
+  }
+  if (-not $checked) { throw 'The label has neither Publisher nor Verify = sha256; refusing to run an unchecked installer.' }
+}
+
+function Invoke-ImProcess {
+  param([string]$FilePath, [string]$Arguments)
+  Write-Output "Running: `"$FilePath`" $Arguments"
+  $p = if ($Arguments) { Start-Process -FilePath $FilePath -ArgumentList $Arguments -Wait -PassThru -WindowStyle Hidden }
+       else { Start-Process -FilePath $FilePath -Wait -PassThru -WindowStyle Hidden }
+  $script:ImLastExitCode = $p.ExitCode
+  Write-Output "Exit code: $($p.ExitCode)"
+}
+
+function Get-ImUninstallCommand {
+  # Order: the entry's own MSI product code; the label's Uninstall; the entry's QuietUninstallString.
+  param([hashtable]$Label, $Installed)
+  $e = $Installed.Entry
+  if ($e.WindowsInstaller -eq 1 -and $e.KeyName -match '^\{[0-9A-Fa-f-]+\}$') {
+    return @{ Exe = "$env:windir\System32\msiexec.exe"; Args = "/x $($e.KeyName) /qn /norestart" }
+  }
+  $u = $Label.Uninstall
+  if ($u) {
+    if ($u.Command) { $exe = Expand-ImPath $u.Command $Installed.InstallDir; return @{ Exe = $exe; Args = [string]$u.Args } }
+    if ($u.UseUninstallString -and $e.UninstallString) {
+      $c = Split-ImCommandLine $e.UninstallString
+      return @{ Exe = $c.Exe; Args = (($c.Args + ' ' + [string]$u.Args).Trim()) }
+    }
+  }
+  if ($e.QuietUninstallString) { return Split-ImCommandLine $e.QuietUninstallString }
+  throw "No silent uninstall known for '$($e.DisplayName)'. Add an Uninstall entry to the label."
+}
+
+function Invoke-ImUninstall {
+  param([hashtable]$Label, $Installed, [string]$Marker)
+  $cmd = Get-ImUninstallCommand $Label $Installed
+  if (-not (Test-Path -LiteralPath $cmd.Exe)) { throw "Uninstaller not found: $($cmd.Exe)" }
+  New-Item -ItemType Directory -Path (Split-Path $Marker) -Force | Out-Null
+  Set-Content -LiteralPath $Marker -Encoding Ascii -Value ('{0:u} uninstalling {1} {2} ({3})' -f (Get-Date), $Installed.Entry.DisplayName, $Installed.Version, $Installed.Arch)
+  Write-Output "Uninstalling $($Installed.Entry.DisplayName) $($Installed.Version) ($($Installed.Arch))."
+  Invoke-ImProcess $cmd.Exe $cmd.Args
+  # Some uninstallers hand off to a copy of themselves in TEMP, so wait for the exe to go.
+  $deadline = (Get-Date).AddMinutes(5)
+  while ((Test-Path -LiteralPath $Installed.Exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 3 }
+  if (Test-Path -LiteralPath $Installed.Exe) { throw "Uninstall didn't finish within 5 minutes ($($Installed.Exe) is still there)." }
+  Start-Sleep -Seconds 5
+}
+
+function Invoke-ImInstall {
+  param([hashtable]$Label, [string]$File)
+  $i = $Label.Installer
+  $extra = [string]$i.Args
+  switch ($i.Type) {
+    'msi'  { Invoke-ImProcess "$env:windir\System32\msiexec.exe" ("/i `"$File`" /qn /norestart $extra").Trim() }
+    'nsis' { Invoke-ImProcess $File ("/S $extra").Trim() }
+    'inno' { Invoke-ImProcess $File ("/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- $extra").Trim() }
+    'exe'  { if (-not $extra) { throw "Installer type 'exe' needs Installer.Args." }; Invoke-ImProcess $File $extra }
+    default { throw "Unknown installer type '$($i.Type)'." }
+  }
+}
