@@ -17,6 +17,6 @@
     Type     = 'evergreen'
     App      = '7zip'
     Filter   = @{ Type = 'exe' }
-    UriMatch = '/7z\d+(-x64|-arm64)?\.exe$'     # leaves out 7zr.exe and the 32-bit 'arm' build
+    UriMatch = '^https://github\.com/ip7z/7zip/releases/download/[^/]+/7z\d+(-x64|-arm64)?\.exe$'   # 7-Zip's own releases only; leaves out 7zr.exe and the 32-bit 'arm' build
   }
 }

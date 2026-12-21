@@ -8,6 +8,7 @@ param([switch]$SkipNetwork, [switch]$SkipDownloads)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$InstallomaticNoRun = $true
 . (Join-Path $PSScriptRoot '..\dist\Installomatic.ps1')
 
 $script:fail = 0; $script:pass = 0
@@ -128,6 +129,27 @@ if (-not $SkipNetwork) {
       }
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
   }
+}
+
+# --- Open app -> exit 2 before any download (fake label watching this PowerShell process) ----
+$fake = $script:ImLabels['7zip'].Clone(); $fake.Processes = @('powershell'); $fake.Name = 'Fake'
+$script:ImLabels['fake-open'] = $fake
+if (-not $SkipNetwork) {
+  Set-Item function:Get-ImInstalledApp { param($L) [pscustomobject]@{ Present = $true; Entry = [pscustomobject]@{ DisplayName = '7-Zip' }; InstallDir = 'C:\Fake'; Exe = 'C:\Fake\7z.exe'; Arch = 'arm64'; Version = [version]'1.0.0.0' } }
+  Set-Item function:Save-ImInstaller { throw 'must not download' }
+  $out = Invoke-Installomatic -LabelName 'fake-open' -ReportOnly $false -InstallIfMissing $false -CloseRunning $false
+  Write-Output "      open   $($out -join ' | ')"
+  Check 'app open -> exit 2, no download' ($script:ImExitCode -eq 2 -and ($out -join ' ') -match 'is open. Skipping')
+  Set-Item function:Get-ImInstalledApp $realInstalled
+}
+
+# --- Uninstall command each label would use against what's really installed ----------------
+foreach ($l in 'firefox', 'googlechrome', '7zip') {
+  $lab = $script:ImLabels[$l]; $i = Get-ImInstalledApp $lab
+  if (-not $i.Present) { Write-Output "      uninstall [$l] not installed"; continue }
+  $c = Get-ImUninstallCommand $lab $i
+  Write-Output ("      uninstall [{0}] entry '{1}' (MSI={2}) -> `"{3}`" {4}" -f $l, $i.Entry.DisplayName, $i.Entry.WindowsInstaller, $c.Exe, $c.Args)
+  Check "uninstaller exists for $l" (Test-Path -LiteralPath $c.Exe)
 }
 
 Write-Output ''

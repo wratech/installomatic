@@ -1,7 +1,8 @@
 
 # ----------------------------------------------------------------------------------------------
-# Entry point. Dot-sourcing this file (as the tests do) loads the functions and runs nothing.
-if ($MyInvocation.InvocationName -ne '.') {
+# Entry point. Always runs, unless the caller set $InstallomaticNoRun = $true before dot-sourcing
+# this file (the tests do, to load the functions only).
+if (-not (Get-Variable -Name InstallomaticNoRun -ValueOnly -ErrorAction SilentlyContinue)) {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference    = 'SilentlyContinue'   # Invoke-WebRequest crawls in PowerShell 5.1 with the progress bar on
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12

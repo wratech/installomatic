@@ -568,7 +568,7 @@ $script:ImLabels['7zip'] = # 7-Zip. The .exe installers are the only ones with a
     Type     = 'evergreen'
     App      = '7zip'
     Filter   = @{ Type = 'exe' }
-    UriMatch = '/7z\d+(-x64|-arm64)?\.exe$'     # leaves out 7zr.exe and the 32-bit 'arm' build
+    UriMatch = '^https://github\.com/ip7z/7zip/releases/download/[^/]+/7z\d+(-x64|-arm64)?\.exe$'   # 7-Zip's own releases only; leaves out 7zr.exe and the 32-bit 'arm' build
   }
 }
 $script:ImLabels['firefox'] = # Mozilla Firefox, release channel, machine-wide. ESR and per-user installs are left alone.
@@ -624,8 +624,9 @@ $script:ImLabels['googlechrome'] = # Google Chrome, Stable channel, enterprise M
 #endregion
 
 # ----------------------------------------------------------------------------------------------
-# Entry point. Dot-sourcing this file (as the tests do) loads the functions and runs nothing.
-if ($MyInvocation.InvocationName -ne '.') {
+# Entry point. Always runs, unless the caller set $InstallomaticNoRun = $true before dot-sourcing
+# this file (the tests do, to load the functions only).
+if (-not (Get-Variable -Name InstallomaticNoRun -ValueOnly -ErrorAction SilentlyContinue)) {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference    = 'SilentlyContinue'   # Invoke-WebRequest crawls in PowerShell 5.1 with the progress bar on
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
