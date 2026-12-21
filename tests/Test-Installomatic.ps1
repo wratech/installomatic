@@ -96,14 +96,6 @@ if (-not $SkipNetwork) {
       catch { Check "source $l $a -> one download" $false $_.Exception.Message }
     }
   }
-  # winget source (not used by a label yet).
-  try {
-    $wl = @{ Source = @{ Type = 'winget'; Id = 'Mozilla.Firefox'; Scope = 'machine' } }
-    $w = Get-ImRelease $wl 'arm64' $null
-    Write-Output "      winget Mozilla.Firefox arm64: $($w.Version) $($w.Url)"
-    Check 'winget source finds an arm64 Firefox installer' ($w.Url -match 'aarch64')
-  } catch { Check 'winget source' $false $_.Exception.Message }
-
   # --- Download checks: download only, never run -------------------------------------------
   if (-not $SkipDownloads) {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('Installomatic-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8))

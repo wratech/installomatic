@@ -10,8 +10,8 @@ Install or update a Windows app, chosen by a **label**, in the build that matche
 ## Why
 
 Many deployment tools' package libraries treat Windows on ARM as x64. They install x64 (or 32-bit)
-builds on ARM64 devices, or replace a native ARM64 install with an emulated one. winget picks the right
-architecture, but its manifests can lag days behind vendor releases. Installomatic asks the vendor
+builds on ARM64 devices, or replace a native ARM64 install with an emulated one. Package catalogues
+that do pick the right architecture can lag days behind vendor releases. Installomatic asks the vendor
 itself for the newest build, with no third-party catalogue or module in between, picks the best architecture for the device, and
 checks the result on disk.
 
@@ -96,7 +96,6 @@ entry's `QuietUninstallString`.
 |---|---|---|
 | `vendor` | `Latest = { param($Arch, $Installed) @{ Version = ...; Url = ...; Sha256 = ... } }` | The vendor's own version feed and download URL (e.g. Mozilla, Google). |
 | `github` | `Repo`, `Assets` (arch = regex on the asset name) | The vendor's own GitHub releases. Version from the tag, SHA256 from GitHub's asset digest. Each pattern must match exactly one asset. |
-| `winget` | `Id`, `Scope`, `InstallerType` | Reads the newest manifest in `microsoft/winget-pkgs` on GitHub. Picks the right architecture but can lag vendor releases by days. No label uses it yet. |
 
 Installomatic depends on no module and no third-party catalogue: each label talks to its vendor.
 GitHub-based sources use the unauthenticated GitHub API (60 calls an hour per IP), so a large fleet
