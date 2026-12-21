@@ -65,7 +65,7 @@ function Invoke-Installomatic {
     # 5. Download and check. 6. Uninstall a wrong-architecture build. 7. Install.
     Save-ImInstaller $L $rel $work
     # An unversioned download URL may serve a different build than the feed said: trust the file.
-    $served = ConvertTo-ImVersion $script:ImMsiVersion
+    $served = if ($L.Installer.TrustServedVersion) { ConvertTo-ImVersion $script:ImMsiVersion }
     if ($served -and $served -ne $latest) {
       Write-Output "The vendor served $script:ImMsiVersion (the version feed said $($rel.Version)); judging against what was served."
       $latest = $served

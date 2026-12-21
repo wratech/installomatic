@@ -57,6 +57,11 @@ function Get-ImInstalledApp {
   $exe = $null
   foreach ($p in @($d.Exe)) {
     $x = Expand-ImPath $p $dir
+    if (-not $x) { continue }
+    if ($x -match '[*?]') {
+      # Wildcards (e.g. a version in the folder name): take the newest match.
+      $x = Get-ChildItem -Path $x -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
     if ($x -and (Test-Path -LiteralPath $x)) { $exe = $x; break }
   }
   $field = if ($d.VersionField) { $d.VersionField } else { 'ProductVersion' }

@@ -31,10 +31,12 @@ function Get-ImPEMachine {
 }
 
 function Get-ImFileVersion {
+  # Field: ProductVersion or FileVersion (text), or FileParts (the four numbers of the binary file
+  # version, for apps whose version text isn't plain dotted numbers).
   param([string]$Path, [string]$Field = 'ProductVersion')
   try {
     $vi = (Get-Item -LiteralPath $Path).VersionInfo
-    $v = ConvertTo-ImVersion $vi.$Field
+    $v = if ($Field -ne 'FileParts') { ConvertTo-ImVersion $vi.$Field }
     if (-not $v) { $v = New-Object Version $vi.FileMajorPart, $vi.FileMinorPart, $vi.FileBuildPart, $vi.FilePrivatePart }
     return $v
   } catch { return $null }

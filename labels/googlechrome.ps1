@@ -13,7 +13,7 @@
                      '{ProgramFilesX86}\Google\Chrome\Application\chrome.exe')
     VersionField = 'ProductVersion'
   }
-  Installer     = @{ Type = 'msi' }
+  Installer     = @{ Type = 'msi'; TrustServedVersion = $true }
   # Used only when Chrome's entry isn't the MSI one (setup.exe --uninstall --system-level).
   Uninstall     = @{ UseUninstallString = $true; Args = '--force-uninstall' }
   Publisher     = 'O=Google LLC'

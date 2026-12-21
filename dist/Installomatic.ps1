@@ -79,10 +79,12 @@ function Get-ImPEMachine {
 }
 
 function Get-ImFileVersion {
+  # Field: ProductVersion or FileVersion (text), or FileParts (the four numbers of the binary file
+  # version, for apps whose version text isn't plain dotted numbers).
   param([string]$Path, [string]$Field = 'ProductVersion')
   try {
     $vi = (Get-Item -LiteralPath $Path).VersionInfo
-    $v = ConvertTo-ImVersion $vi.$Field
+    $v = if ($Field -ne 'FileParts') { ConvertTo-ImVersion $vi.$Field }
     if (-not $v) { $v = New-Object Version $vi.FileMajorPart, $vi.FileMinorPart, $vi.FileBuildPart, $vi.FilePrivatePart }
     return $v
   } catch { return $null }
@@ -193,6 +195,11 @@ function Get-ImInstalledApp {
   $exe = $null
   foreach ($p in @($d.Exe)) {
     $x = Expand-ImPath $p $dir
+    if (-not $x) { continue }
+    if ($x -match '[*?]') {
+      # Wildcards (e.g. a version in the folder name): take the newest match.
+      $x = Get-ChildItem -Path $x -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
     if ($x -and (Test-Path -LiteralPath $x)) { $exe = $x; break }
   }
   $field = if ($d.VersionField) { $d.VersionField } else { 'ProductVersion' }
@@ -478,7 +485,7 @@ function Invoke-Installomatic {
     # 5. Download and check. 6. Uninstall a wrong-architecture build. 7. Install.
     Save-ImInstaller $L $rel $work
     # An unversioned download URL may serve a different build than the feed said: trust the file.
-    $served = ConvertTo-ImVersion $script:ImMsiVersion
+    $served = if ($L.Installer.TrustServedVersion) { ConvertTo-ImVersion $script:ImMsiVersion }
     if ($served -and $served -ne $latest) {
       Write-Output "The vendor served $script:ImMsiVersion (the version feed said $($rel.Version)); judging against what was served."
       $latest = $served
@@ -534,6 +541,83 @@ $script:ImLabels['7zip'] = # 7-Zip, from 7-Zip's own GitHub releases (ip7z/7zip)
     Assets = @{ arm64 = '^7z\d+-arm64\.exe$'; x64 = '^7z\d+-x64\.exe$'; x86 = '^7z\d+\.exe$' }   # leaves out 7zr.exe and the 32-bit 'arm' build
   }
 }
+$script:ImLabels['adobeacrobat'] = # Adobe Acrobat (the unified Reader/Acrobat app), machine-wide, straight from Adobe, English (US).
+# Adobe ships NO native ARM64 build for enterprise deployment (checked 2026-12: the 64-bit
+# installer's MSI is an x64 package). On ARM64 devices this label installs the x64 build, which runs
+# under Windows' x64 emulation and replaces the 32-bit build (32-bit is uninstalled first).
+# Version: Adobe's own Reader products API. Updates install the full installer over the old one.
+@{
+  Name          = 'Adobe Acrobat'
+  Processes     = @('Acrobat', 'AcroRd32', 'AcroCEF', 'RdrCEF')
+  Architectures = @('x64', 'x86')
+  Detect        = @{
+    DisplayName  = '^Adobe Acrobat( \(64-bit\))?$|^Adobe Acrobat (Reader|DC)'
+    Exe          = @('{InstallDir}\Acrobat\Acrobat.exe', '{InstallDir}\Reader\AcroRd32.exe',
+                     '{ProgramFiles}\Adobe\Acrobat DC\Acrobat\Acrobat.exe',
+                     '{ProgramFilesX86}\Adobe\Acrobat DC\Acrobat\Acrobat.exe',
+                     '{ProgramFilesX86}\Adobe\Acrobat Reader DC\Reader\AcroRd32.exe')
+    VersionField = 'ProductVersion'
+  }
+  Installer     = @{ Type = 'exe'; Args = '/sAll /rs /msi EULA_ACCEPT=YES DISABLEDESKTOPSHORTCUT=1' }
+  Publisher     = 'O=Adobe Inc\.'
+  Source        = @{
+    Type   = 'vendor'
+    Latest = {
+      param($Arch, $Installed)
+      $r = Invoke-RestMethod -Uri 'https://rdc.adobe.io/reader/products?lang=en&site=enterprise&os=Windows%2011&api_key=dc-get-adobereader-cdn' -UseBasicParsing
+      $v = [string]@($r.products.reader)[0].version          # e.g. 26.003.22210
+      if (-not $v) { return $null }
+      $n = $v.Replace('.', '')
+      switch ($Arch) {
+        'x64' { @{ Version = $v; Url = "https://ardownload2.adobe.com/pub/adobe/acrobat/win/AcrobatDC/$n/AcroRdrDCx64${n}_en_US.exe" } }
+        'x86' { @{ Version = $v; Url = "https://ardownload2.adobe.com/pub/adobe/reader/win/AcrobatDC/$n/AcroRdrDC${n}_en_US.exe" } }
+      }
+    }
+  }
+}
+$script:ImLabels['citrixworkspace'] = # Citrix Workspace app, machine-wide, straight from Citrix.
+# Version: Citrix's own auto-update catalog, "Current" stream, i.e. the release Citrix itself is
+# rolling out (it trails the newest release on the download page by design; a newer installed
+# build counts as up to date). ARM64 and x64 use the versioned full installers on the same host;
+# x86 uses the catalog's own installer, which the catalog lists a SHA256 for.
+# The ARM64 installer won't install over the emulated build, so a wrong-architecture install is
+# uninstalled first (Installomatic's swap does that).
+@{
+  Name          = 'Citrix Workspace'
+  Processes     = @('SelfService', 'Receiver', 'wfica32', 'wfica', 'concentr', 'redirector')
+  Architectures = @('arm64', 'x64', 'x86')
+  Detect        = @{
+    DisplayName  = '^Citrix Workspace \d'
+    Exclude      = 'Inside|Plugin|Add-in'
+    Exe          = @('{InstallDir}\wfica32.exe', '{InstallDir}\wfica.exe',
+                     '{InstallDir}\ICA Client\wfica32.exe', '{InstallDir}\ICA Client\wfica.exe',
+                     '{ProgramFiles}\Citrix\Citrix Workspace *\ICA Client\wfica*.exe',
+                     '{ProgramFiles}\Citrix\Citrix Workspace *\wfica*.exe',
+                     '{ProgramFiles}\Citrix\ICA Client\wfica*.exe',
+                     '{ProgramFilesX86}\Citrix\ICA Client\wfica32.exe')
+    VersionField = 'ProductVersion'
+  }
+  Installer     = @{ Type = 'exe'; Args = '/silent /noreboot /AutoUpdateCheck=auto /EnableCEIP=false' }
+  # The entry's UninstallString is TrolleyExpress.exe /uninstall /cleanup.
+  Uninstall     = @{ UseUninstallString = $true; Args = '/silent /noreboot' }
+  Publisher     = 'O="?(Citrix Systems|Cloud Software Group)'
+  Source        = @{
+    Type   = 'vendor'
+    Latest = {
+      param($Arch, $Installed)
+      $base = 'https://downloadplugins.citrix.com'
+      [xml]$cat = (Invoke-WebRequest -Uri "$base/ReceiverUpdates/Prod/catalog_win.xml" -UseBasicParsing).Content
+      $cur = @($cat.Catalog.Installers.Installer | Where-Object { $_.Stream -eq 'Current' })[0]
+      if (-not $cur) { return $null }
+      $v = [string]$cur.Version
+      switch ($Arch) {
+        'arm64' { @{ Version = $v; Url = "$base/Windows/FullInstaller/CitrixWorkspaceFullInstaller_ARM64_$v.exe" } }
+        'x64'   { @{ Version = $v; Url = "$base/Windows/FullInstaller/CitrixWorkspaceFullInstaller_x64_$v.exe" } }
+        'x86'   { @{ Version = $v; Url = "$base/ReceiverUpdates/Prod$($cur.DownloadURL)"; Sha256 = [string]$cur.Hash } }
+      }
+    }
+  }
+}
 $script:ImLabels['firefox'] = # Mozilla Firefox, release channel, machine-wide. ESR and per-user installs are left alone.
 # Vendor source: Mozilla's own version feed and CDN, so the label works the day Mozilla ships.
 # Keeps the installed locale (from the uninstall entry's name); new installs get en-US.
@@ -577,7 +661,7 @@ $script:ImLabels['googlechrome'] = # Google Chrome, Stable channel, enterprise M
                      '{ProgramFilesX86}\Google\Chrome\Application\chrome.exe')
     VersionField = 'ProductVersion'
   }
-  Installer     = @{ Type = 'msi' }
+  Installer     = @{ Type = 'msi'; TrustServedVersion = $true }
   # Used only when Chrome's entry isn't the MSI one (setup.exe --uninstall --system-level).
   Uninstall     = @{ UseUninstallString = $true; Args = '--force-uninstall' }
   Publisher     = 'O=Google LLC'
@@ -592,6 +676,62 @@ $script:ImLabels['googlechrome'] = # Google Chrome, Stable channel, enterprise M
              Sort-Object { ConvertTo-ImVersion $_.version } -Descending)[0].version
       if (-not $v) { return $null }
       @{ Version = $v; Url = "https://dl.google.com/dl/chrome/install/$file" }
+    }
+  }
+}
+$script:ImLabels['ringcentral'] = # RingCentral desktop app, machine-wide MSI, straight from RingCentral. x64 and ARM64 only.
+# Version: the app's own update feed (latest.yml). The versioned MSIs sit beside it.
+# Note: the ARM64 MSI registers under WOW6432Node and installs into Program Files (x86), but the
+# exe is native ARM64; Installomatic judges by the exe, so that's fine.
+@{
+  Name          = 'RingCentral'
+  Processes     = @('RingCentral')
+  Architectures = @('arm64', 'x64')
+  Detect        = @{
+    DisplayName  = '^RingCentral$'
+    Exe          = @('{InstallDir}\RingCentral.exe', '{ProgramFiles}\RingCentral\RingCentral.exe', '{ProgramFilesX86}\RingCentral\RingCentral.exe')
+    VersionField = 'ProductVersion'
+  }
+  Installer     = @{ Type = 'msi' }
+  Publisher     = 'O="?RingCentral, Inc\.'
+  Source        = @{
+    Type   = 'vendor'
+    Latest = {
+      param($Arch, $Installed)
+      $yml = Invoke-RestMethod -Uri 'https://app.ringcentral.com/download/latest.yml' -UseBasicParsing
+      if ([string]$yml -notmatch '(?m)^version:\s*([0-9.]+)\s*$') { return $null }
+      $v = $Matches[1]
+      @{ Version = $v; Url = "https://app.ringcentral.com/download/RingCentral-$v-$Arch.msi" }
+    }
+  }
+}
+$script:ImLabels['zoom'] = # Zoom Workplace (desktop client), machine-wide MSI, straight from Zoom.
+# Version: Zoom's own download API, which lists the x64, ARM64 and 32-bit builds separately
+# (the 32-bit build can be a release line behind). Download URLs carry the version.
+@{
+  Name          = 'Zoom Workplace'
+  Processes     = @('Zoom')
+  Architectures = @('arm64', 'x64', 'x86')
+  Detect        = @{
+    DisplayName  = '^Zoom( Workplace)?( \((64-bit|32-bit|ARM64)\))?$'
+    Exclude      = 'VDI|Plugin|Rooms|Outlook|Notes'
+    Exe          = @('{InstallDir}\bin\Zoom.exe', '{ProgramFiles}\Zoom\bin\Zoom.exe', '{ProgramFilesX86}\Zoom\bin\Zoom.exe')
+    VersionField = 'FileParts'          # Zoom's version text is like "7.2.5 (51704)"
+  }
+  Installer     = @{ Type = 'msi'; Args = 'ZoomAutoUpdate=1' }
+  Publisher     = 'O="?Zoom (Video )?Communications'
+  Source        = @{
+    Type   = 'vendor'
+    Latest = {
+      param($Arch, $Installed)
+      $r = (Invoke-RestMethod -Uri 'https://zoom.us/rest/download?os=win' -UseBasicParsing).result.downloadVO
+      switch ($Arch) {
+        'arm64' { $v = $r.zoomArm64.version; $path = 'arm64/' }
+        'x64'   { $v = $r.zoomX64.version;   $path = 'x64/' }
+        'x86'   { $v = $r.zoom.version;      $path = '' }
+      }
+      if (-not $v) { return $null }
+      @{ Version = $v; Url = "https://cdn.zoom.us/prod/$v/${path}ZoomInstallerFull.msi" }
     }
   }
 }

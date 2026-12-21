@@ -106,11 +106,21 @@ ProductVersion and judges the install against what was actually served.
 
 ### Current labels
 
-| Label | Source | arm64 | Check |
+| Label | Version from | arm64 build? | Check |
 |---|---|---|---|
-| `firefox` | Mozilla (vendor) | yes | signature, Mozilla Corporation |
-| `googlechrome` | Google (vendor): VersionHistory API + enterprise MSI | yes | signature, Google LLC |
-| `7zip` | 7-Zip's GitHub releases (`ip7z/7zip`), exe | yes | **SHA256 only**: 7-Zip installers are not signed |
+| `firefox` | Mozilla product-details | yes | signature, Mozilla Corporation |
+| `googlechrome` | Google VersionHistory API (Stable, >= 50% rollout); MSI version read from the file | yes | signature, Google LLC |
+| `zoom` | Zoom download API (separate x64 / ARM64 / 32-bit versions) | yes | signature, Zoom |
+| `ringcentral` | RingCentral update feed (`latest.yml`), versioned MSIs | yes (x64 and ARM64 only) | signature, RingCentral |
+| `citrixworkspace` | Citrix auto-update catalog, Current stream; versioned full installers | yes | signature, Citrix Systems |
+| `adobeacrobat` | Adobe Reader products API | **no**: Adobe ships no ARM64 enterprise build, so ARM64 devices get x64 (emulated) instead of 32-bit | signature, Adobe Inc. |
+| `7zip` | 7-Zip's GitHub releases (`ip7z/7zip`) | yes | **SHA256 only**: 7-Zip installers are not signed |
+
+Notes:
+- `citrixworkspace` follows Citrix's own staged rollout, so it can trail the newest release on Citrix's
+  website. A newer installed build counts as up to date.
+- `adobeacrobat` installs the English (US) full installer. Same-architecture updates run the full
+  installer over the old version (untested).
 
 ## Build and test
 
@@ -130,7 +140,8 @@ it, without running it.
 - ARM64EC binaries report x64 in their PE header, so an app shipped as ARM64EC looks like x64.
 - Per-user installs (HKCU) are not handled.
 - Real installs, uninstalls and swaps have been run only through the Firefox script this engine was
-  ported from. The Chrome and 7-Zip swap paths are untested.
+  ported from. Every other label's install, update and swap path is untested, and Citrix's exe
+  detection paths are a best guess until checked on a device that has each build.
 - With `Verify = 'sha256'` labels (unsigned vendors), the hash comes from the same place as the file,
   so it guards against corruption, not against a compromised release.
 

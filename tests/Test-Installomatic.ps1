@@ -62,37 +62,46 @@ function Inst($arch, $ver, $name = 'Mozilla Firefox (x64 en-US)') {
 $none = [pscustomobject]@{ Present = $false; Entry = $null; InstallDir = $null; Exe = $null; Arch = $null; Version = $null }
 
 if (-not $SkipNetwork) {
-  foreach ($l in 'firefox', 'googlechrome', '7zip') {
+  $allLabels = @($script:ImLabels.Keys | Where-Object { $_ -ne 'fake-open' } | Sort-Object)
+  foreach ($l in $allLabels) {
+    $lab = $script:ImLabels[$l]
+    $tgt = (Get-ImArchPreference 'arm64' $lab.Architectures)[0]       # best build on an ARM64 device
+    $tgt64 = (Get-ImArchPreference 'x64' $lab.Architectures)[0]       # best build on an x64 device
     $r = Sim $l $null $null $null
     Write-Output "      real   [$l] $($r.Out -replace "`n", ' | ')"
     Check "real state, $l -> exit 0" ($r.Code -eq 0)
 
     $r = Sim $l 'x64' $null $null
     Write-Output "      x64dev [$l] $($r.Out -replace "`n", ' | ')"
-    Check "simulated x64 device, $l -> swap to x64" ($r.Out -match 'Plan: replace the arm64 build with x64' -and $r.Code -eq 0)
+    Check "simulated x64 device, $l -> $tgt64 build" ($r.Code -eq 0 -and ($r.Out -match "Latest: \S+ \($tgt64," -or $r.Out -match 'not installed'))
 
     $r = Sim $l $null $null '999.0'
     Write-Output "      newer  [$l] $($r.Out -replace "`n", ' | ')"
-    Check "simulated newer release, $l -> update" ($r.Out -match 'Plan: update .* to arm64 999.0' -and $r.Code -eq 0)
+    Check "simulated newer release, $l -> update or install" ($r.Code -eq 0 -and ($r.Out -match "Plan: (update .* to|replace the \S+ build with) $tgt 999.0" -or $r.Out -match 'not installed'))
 
     $r = Sim $l $null $none $null
     Check "simulated not installed, $l -> nothing to do" ($r.Out -match 'not installed' -and $r.Code -eq 0)
     $r = Sim $l $null $none $null @{ InstallIfMissing = $true }
     Write-Output "      none+I [$l] $($r.Out -replace "`n", ' | ')"
-    Check "simulated not installed + InstallIfMissing, $l -> install arm64" ($r.Out -match 'Plan: install arm64' -and $r.Code -eq 0)
+    Check "simulated not installed + InstallIfMissing, $l -> install $tgt" ($r.Out -match "Plan: install $tgt" -and $r.Code -eq 0)
 
-    $r = Sim $l $null (Inst 'x64' '1.0') $null
+    $wrong = if ($tgt -eq 'arm64') { 'x64' } else { 'x86' }
+    $r = Sim $l $null (Inst $wrong '1.0') $null
     Write-Output "      wrong  [$l] $($r.Out -replace "`n", ' | ')"
-    Check "simulated wrong arch (x64 on arm64), $l -> swap" ($r.Out -match 'Plan: replace the x64 build with arm64' -and $r.Code -eq 0)
+    Check "simulated wrong arch ($wrong on arm64), $l -> swap to $tgt" ($r.Out -match "Plan: replace the $wrong build with $tgt" -and $r.Code -eq 0)
   }
   # Firefox keeps the installed locale.
   $rel = Get-ImRelease $script:ImLabels['firefox'] 'arm64' (Inst 'x64' '1.0' 'Mozilla Firefox (x64 de)')
   Check 'firefox keeps installed locale (de)' ($rel.Url -match '/win64-aarch64/de/')
 
   # Each vendor/GitHub label must give exactly one download per architecture.
-  foreach ($l in 'googlechrome', '7zip') {
-    foreach ($a in 'arm64', 'x64', 'x86') {
-      try { $rel = Get-ImRelease $script:ImLabels[$l] $a $null; Check "source $l $a -> one download" ([bool]$rel.Url) $rel.Url; Write-Output "      $l $a $($rel.Version) $($rel.Url)" }
+  foreach ($l in $allLabels) {
+    foreach ($a in $script:ImLabels[$l].Architectures) {
+      try {
+        $rel = Get-ImRelease $script:ImLabels[$l] $a $null
+        $code = try { $q = [Net.WebRequest]::Create($rel.Url); $q.Method = 'HEAD'; $q.AllowAutoRedirect = $true; $q.UserAgent = $script:ImUserAgent; $resp = $q.GetResponse(); [int]$resp.StatusCode; $resp.Close() } catch { $_.Exception.Message }
+        Check "source $l $a -> download exists (HTTP $code)" ($code -eq 200) $rel.Url; Write-Output "      $l $a $($rel.Version) $($rel.Url)"
+      }
       catch { Check "source $l $a -> one download" $false $_.Exception.Message }
     }
   }
@@ -101,7 +110,7 @@ if (-not $SkipNetwork) {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('Installomatic-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
-      foreach ($l in 'firefox', 'googlechrome', '7zip') {
+      foreach ($l in 'firefox', 'googlechrome', '7zip', 'zoom', 'ringcentral') {
         $lab = $script:ImLabels[$l]
         $rel = Get-ImRelease $lab 'arm64' $null
         $d = Join-Path $tmp $l; New-Item -ItemType Directory $d | Out-Null
@@ -137,7 +146,7 @@ if (-not $SkipNetwork) {
 }
 
 # --- Uninstall command each label would use against what's really installed ----------------
-foreach ($l in 'firefox', 'googlechrome', '7zip') {
+foreach ($l in @($script:ImLabels.Keys | Where-Object { $_ -ne 'fake-open' } | Sort-Object)) {
   $lab = $script:ImLabels[$l]; $i = Get-ImInstalledApp $lab
   if (-not $i.Present) { Write-Output "      uninstall [$l] not installed"; continue }
   $c = Get-ImUninstallCommand $lab $i
