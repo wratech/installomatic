@@ -43,6 +43,9 @@ Check 'plan: missing + InstallIfMissing -> Install'       ((P $false $null $null
 Check 'plan: missing + swap marker -> Reinstall'          ((P $false $null $null 'arm64' '162.0.2' $arm $true) -eq 'Reinstall')
 Check 'plan: entry but no exe -> Repair'                  ((P $true $null $null 'arm64' '162.0.2' $arm) -eq 'Repair')
 
+Check 'adobeacrobat on arm64 -> x86 only' (((Get-ImArchPreference 'arm64' @('x64','x86') @{ arm64 = @('x86') }) -join ',') -eq 'x86')
+Check 'adobeacrobat on x64 -> x64 then x86' (((Get-ImArchPreference 'x64' @('x64','x86') @{ arm64 = @('x86') }) -join ',') -eq 'x64,x86')
+
 # --- Simulated end-to-end runs (real labels, faked device/installed/release) -----------------
 $realDevice = ${function:Get-ImDeviceArch}; $realInstalled = ${function:Get-ImInstalledApp}; $realRelease = ${function:Get-ImRelease}
 function Sim([string]$Label, [string]$Device, $Installed, [string]$LatestVer, [hashtable]$Opt = @{}) {
@@ -65,8 +68,8 @@ if (-not $SkipNetwork) {
   $allLabels = @($script:ImLabels.Keys | Where-Object { $_ -ne 'fake-open' } | Sort-Object)
   foreach ($l in $allLabels) {
     $lab = $script:ImLabels[$l]
-    $tgt = (Get-ImArchPreference 'arm64' $lab.Architectures)[0]       # best build on an ARM64 device
-    $tgt64 = (Get-ImArchPreference 'x64' $lab.Architectures)[0]       # best build on an x64 device
+    $tgt = (Get-ImArchPreference 'arm64' $lab.Architectures $lab.DeviceArchitectures)[0]   # best build on an ARM64 device
+    $tgt64 = (Get-ImArchPreference 'x64' $lab.Architectures $lab.DeviceArchitectures)[0]   # best build on an x64 device
     $r = Sim $l $null $null $null
     Write-Output "      real   [$l] $($r.Out -replace "`n", ' | ')"
     Check "real state, $l -> exit 0" ($r.Code -eq 0)
@@ -85,7 +88,7 @@ if (-not $SkipNetwork) {
     Write-Output "      none+I [$l] $($r.Out -replace "`n", ' | ')"
     Check "simulated not installed + InstallIfMissing, $l -> install $tgt" ($r.Out -match "Plan: install $tgt" -and $r.Code -eq 0)
 
-    $wrong = if ($tgt -eq 'arm64') { 'x64' } else { 'x86' }
+    $wrong = if ($tgt -eq 'x64' -or $tgt -eq 'arm64') { $(if ($tgt -eq 'arm64') { 'x64' } else { 'x86' }) } else { 'x64' }
     $r = Sim $l $null (Inst $wrong '1.0') $null
     Write-Output "      wrong  [$l] $($r.Out -replace "`n", ' | ')"
     Check "simulated wrong arch ($wrong on arm64), $l -> swap to $tgt" ($r.Out -match "Plan: replace the $wrong build with $tgt" -and $r.Code -eq 0)

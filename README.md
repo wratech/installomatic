@@ -71,6 +71,7 @@ source's `Latest` scriptblock, and should be rare.
   Name          = 'Google Chrome'
   Processes     = @('chrome')                    # process names to check (no .exe)
   Architectures = @('arm64', 'x64', 'x86')        # builds this label may install
+  # DeviceArchitectures = @{ arm64 = @('x86') }  # optional: exact builds for one kind of device
   Detect        = @{
     DisplayName  = '^Google Chrome$'             # regex on the uninstall entry
     Exclude      = ''                            # optional regex to skip entries
@@ -113,7 +114,7 @@ ProductVersion and judges the install against what was actually served.
 | `zoom` | Zoom download API (separate x64 / ARM64 / 32-bit versions) | yes | signature, Zoom |
 | `ringcentral` | RingCentral update feed (`latest.yml`), versioned MSIs | yes (x64 and ARM64 only) | signature, RingCentral |
 | `citrixworkspace` | Citrix auto-update catalog, Current stream; versioned full installers | yes | signature, Citrix Systems |
-| `adobeacrobat` | Adobe Reader products API | **no**: Adobe ships no ARM64 enterprise build, so ARM64 devices get x64 (emulated) instead of 32-bit | signature, Adobe Inc. |
+| `adobeacrobat` | Adobe Reader products API | **no**: Adobe supports only the 32-bit build on ARM64, so ARM64 devices get 32-bit (an x64 install there is swapped back); x64 devices get 64-bit | signature, Adobe Inc. |
 | `7zip` | 7-Zip's GitHub releases (`ip7z/7zip`) | yes | **SHA256 only**: 7-Zip installers are not signed |
 
 Notes:

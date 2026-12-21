@@ -15,8 +15,11 @@ function Get-ImDeviceArch {
 
 function Get-ImArchPreference {
   # Best build first. An ARM64 device runs x64 and x86 under emulation, an x64 device runs x86.
-  param([string]$DeviceArch, [string[]]$Allowed)
+  # PerDevice (a label's DeviceArchitectures) replaces the order for one kind of device, for vendors
+  # that support only a specific build there (e.g. Adobe: only 32-bit Acrobat on ARM64).
+  param([string]$DeviceArch, [string[]]$Allowed, [hashtable]$PerDevice)
   $order = switch ($DeviceArch) { 'arm64' { 'arm64', 'x64', 'x86' } 'x64' { 'x64', 'x86' } default { , 'x86' } }
+  if ($PerDevice -and $PerDevice[$DeviceArch]) { $order = @($PerDevice[$DeviceArch]) }
   if ($Allowed) { $order = @($order | Where-Object { $Allowed -contains $_ }) }
   , @($order)
 }

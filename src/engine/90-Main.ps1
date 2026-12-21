@@ -17,7 +17,7 @@ function Invoke-Installomatic {
 
   # 1. This device, and the best build order for it.
   $device = Get-ImDeviceArch
-  $pref = Get-ImArchPreference $device $L.Architectures
+  $pref = Get-ImArchPreference $device $L.Architectures $L.DeviceArchitectures
   if (-not $pref) { Write-Output "$($L.Name) has no build this $device device can run."; return }
 
   # 2. What's installed. A swap marker means an earlier run uninstalled and didn't finish.

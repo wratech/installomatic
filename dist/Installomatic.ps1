@@ -128,8 +128,11 @@ function Get-ImDeviceArch {
 
 function Get-ImArchPreference {
   # Best build first. An ARM64 device runs x64 and x86 under emulation, an x64 device runs x86.
-  param([string]$DeviceArch, [string[]]$Allowed)
+  # PerDevice (a label's DeviceArchitectures) replaces the order for one kind of device, for vendors
+  # that support only a specific build there (e.g. Adobe: only 32-bit Acrobat on ARM64).
+  param([string]$DeviceArch, [string[]]$Allowed, [hashtable]$PerDevice)
   $order = switch ($DeviceArch) { 'arm64' { 'arm64', 'x64', 'x86' } 'x64' { 'x64', 'x86' } default { , 'x86' } }
+  if ($PerDevice -and $PerDevice[$DeviceArch]) { $order = @($PerDevice[$DeviceArch]) }
   if ($Allowed) { $order = @($order | Where-Object { $Allowed -contains $_ }) }
   , @($order)
 }
@@ -437,7 +440,7 @@ function Invoke-Installomatic {
 
   # 1. This device, and the best build order for it.
   $device = Get-ImDeviceArch
-  $pref = Get-ImArchPreference $device $L.Architectures
+  $pref = Get-ImArchPreference $device $L.Architectures $L.DeviceArchitectures
   if (-not $pref) { Write-Output "$($L.Name) has no build this $device device can run."; return }
 
   # 2. What's installed. A swap marker means an earlier run uninstalled and didn't finish.
@@ -542,14 +545,16 @@ $script:ImLabels['7zip'] = # 7-Zip, from 7-Zip's own GitHub releases (ip7z/7zip)
   }
 }
 $script:ImLabels['adobeacrobat'] = # Adobe Acrobat (the unified Reader/Acrobat app), machine-wide, straight from Adobe, English (US).
-# Adobe ships NO native ARM64 build for enterprise deployment (checked 2026-12: the 64-bit
-# installer's MSI is an x64 package). On ARM64 devices this label installs the x64 build, which runs
-# under Windows' x64 emulation and replaces the 32-bit build (32-bit is uninstalled first).
+# ARM64 devices: Adobe supports ONLY the 32-bit (x86) build, run in emulation (Adobe help article
+# "ARM processor support | Adobe Acrobat and Acrobat Reader on Windows"). Adobe ships no native ARM64
+# enterprise build, and its 64-bit installer is an x64-only package. So on ARM64 this label installs
+# 32-bit, and swaps an x64 install back to 32-bit. x64 devices get the 64-bit build.
 # Version: Adobe's own Reader products API. Updates install the full installer over the old one.
 @{
   Name          = 'Adobe Acrobat'
   Processes     = @('Acrobat', 'AcroRd32', 'AcroCEF', 'RdrCEF')
   Architectures = @('x64', 'x86')
+  DeviceArchitectures = @{ arm64 = @('x86') }     # Adobe: only 32-bit is supported on ARM64
   Detect        = @{
     DisplayName  = '^Adobe Acrobat( \(64-bit\))?$|^Adobe Acrobat (Reader|DC)'
     Exe          = @('{InstallDir}\Acrobat\Acrobat.exe', '{InstallDir}\Reader\AcroRd32.exe',
