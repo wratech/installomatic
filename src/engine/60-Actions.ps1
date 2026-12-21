@@ -4,7 +4,7 @@
 function Save-ImInstaller {
   # Downloads to Folder and checks it before anything runs it. Publisher check needs a Valid
   # Authenticode signature whose subject matches the label's Publisher regex. The sha256 check
-  # compares against the source's hash (weaker: same third party as the URL).
+  # compares against the hash the vendor's release lists (weaker: it comes from the same place as the file).
   param([hashtable]$Label, $Release, [string]$Folder)
   $name = [Uri]::UnescapeDataString(([Uri]$Release.Url).Segments[-1])
   if (-not $name -or $name -eq '/') { $name = 'installer.' + $Label.Installer.Type }
@@ -13,6 +13,26 @@ function Save-ImInstaller {
   Invoke-WebRequest -Uri $Release.Url -OutFile $file -UseBasicParsing
   Test-ImInstaller $Label $Release $file
   $script:ImDownloaded = $file
+  $script:ImMsiVersion = if ($Label.Installer.Type -eq 'msi') { Get-ImMsiVersion $file }
+}
+
+function Get-ImMsiVersion {
+  # ProductVersion straight from an .msi, without installing it. For vendors whose download URL
+  # carries no version, this says what was actually served.
+  param([string]$Path)
+  try {
+    $wi = New-Object -ComObject WindowsInstaller.Installer
+    $db = $wi.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $wi, @($Path, 0))
+    $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @("SELECT Value FROM Property WHERE Property='ProductVersion'"))
+    [void]$view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null)
+    $rec = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+    $v = if ($rec) { $rec.GetType().InvokeMember('StringData', 'GetProperty', $null, $rec, 1) }
+    [void]$view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null)
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($view)
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($db)
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($wi)
+    return [string]$v
+  } catch { return $null }
 }
 
 function Test-ImInstaller {
@@ -22,7 +42,7 @@ function Test-ImInstaller {
     if (-not $Release.Sha256) { throw 'The label wants a sha256 check, but the source gave no hash.' }
     $h = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash
     if ($h -ne $Release.Sha256.ToUpper()) { throw "Installer hash mismatch: got $h, source says $($Release.Sha256)." }
-    Write-Output "SHA256 matches the source ($h). Note: the installer is checked against the source's hash, not a signature."
+    Write-Output "SHA256 matches the source ($h). Note: checked against the vendor's published hash, not a signature."
     $checked = $true
   }
   if ($Label.Publisher) {

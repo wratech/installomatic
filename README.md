@@ -11,8 +11,8 @@ Install or update a Windows app, chosen by a **label**, in the build that matche
 
 Many deployment tools' package libraries treat Windows on ARM as x64. They install x64 (or 32-bit)
 builds on ARM64 devices, or replace a native ARM64 install with an emulated one. winget picks the right
-architecture, but its manifests can lag days behind vendor releases. Installomatic asks the vendor (or
-a source that tracks the vendor) for the newest build, picks the best architecture for the device, and
+architecture, but its manifests can lag days behind vendor releases. Installomatic asks the vendor
+itself for the newest build, with no third-party catalogue or module in between, picks the best architecture for the device, and
 checks the result on disk.
 
 ## Use
@@ -81,7 +81,7 @@ source's `Latest` scriptblock, and should be rare.
   Uninstall     = @{ UseUninstallString = $true; Args = '--force-uninstall' }   # or Command = '...'; Args = '...'
   Publisher     = 'O=Google LLC'                 # regex on the signer's subject
   # Verify      = 'sha256'                       # instead of Publisher, for unsigned installers
-  Source        = @{ Type = 'evergreen'; App = 'GoogleChrome'; Filter = @{ Channel = 'Stable'; Type = 'msi' } }
+  Source        = @{ Type = 'github'; Repo = 'vendor/app'; Assets = @{ arm64 = '-arm64\.exe$'; x64 = '-x64\.exe$' } }
 }
 ```
 
@@ -94,23 +94,24 @@ entry's `QuietUninstallString`.
 
 | Type | Fields | Notes |
 |---|---|---|
-| `evergreen` | `App`, `Filter` (property = value), `UriMatch` (regex), `ArchMap` | [Evergreen](https://github.com/EUCPilots/evergreen) by Aaron Parker, through its hosted API. The filters must leave exactly one row per architecture, or the run fails. |
-| `winget` | `Id`, `Scope`, `InstallerType` | Reads the newest manifest in `microsoft/winget-pkgs` on GitHub. Picks the right architecture but can lag vendor releases by days. Unauthenticated GitHub API: 60 calls an hour per IP. |
-| `vendor` | `Latest = { param($Arch, $Installed) @{ Version = ...; Url = ...; Sha256 = ... } }` | For vendors with their own version feed (e.g. Firefox). |
+| `vendor` | `Latest = { param($Arch, $Installed) @{ Version = ...; Url = ...; Sha256 = ... } }` | The vendor's own version feed and download URL (e.g. Mozilla, Google). |
+| `github` | `Repo`, `Assets` (arch = regex on the asset name) | The vendor's own GitHub releases. Version from the tag, SHA256 from GitHub's asset digest. Each pattern must match exactly one asset. |
+| `winget` | `Id`, `Scope`, `InstallerType` | Reads the newest manifest in `microsoft/winget-pkgs` on GitHub. Picks the right architecture but can lag vendor releases by days. No label uses it yet. |
 
-**Evergreen without the PowerShell Gallery.** The built file does not need the Evergreen module. It
-calls the hosted Evergreen API (`https://evergreen-api.stealthpuppy.com/app/<App>`), which returns the
-same rows as `Get-EvergreenApp`. The API needs a descriptive User-Agent; the default is
-`Installomatic/<version>`, and `$UserAgent` at the top of the file overrides it. If the API fails and the
-Evergreen module is installed, Installomatic uses the module instead.
+Installomatic depends on no module and no third-party catalogue: each label talks to its vendor.
+GitHub-based sources use the unauthenticated GitHub API (60 calls an hour per IP), so a large fleet
+behind one address can hit that limit. `$UserAgent` at the top of the file sets the User-Agent sent to it.
+
+When an MSI's download URL carries no version (Chrome), the engine reads the downloaded MSI's own
+ProductVersion and judges the install against what was actually served.
 
 ### Current labels
 
 | Label | Source | arm64 | Check |
 |---|---|---|---|
 | `firefox` | Mozilla (vendor) | yes | signature, Mozilla Corporation |
-| `googlechrome` | Evergreen `GoogleChrome`, Stable MSI | yes | signature, Google LLC |
-| `7zip` | Evergreen `7zip`, exe | yes | **SHA256 only**: 7-Zip installers are not signed |
+| `googlechrome` | Google (vendor): VersionHistory API + enterprise MSI | yes | signature, Google LLC |
+| `7zip` | 7-Zip's GitHub releases (`ip7z/7zip`), exe | yes | **SHA256 only**: 7-Zip installers are not signed |
 
 ## Build and test
 
@@ -131,9 +132,8 @@ it, without running it.
 - Per-user installs (HKCU) are not handled.
 - Real installs, uninstalls and swaps have been run only through the Firefox script this engine was
   ported from. The Chrome and 7-Zip swap paths are untested.
-- The hosted Evergreen API is a single third-party service. With publisher-signed labels, a
-  compromised API could point at a different signed build but not at someone else's file. With
-  `Verify = 'sha256'` labels, the hash comes from the same place as the URL.
+- With `Verify = 'sha256'` labels (unsigned vendors), the hash comes from the same place as the file,
+  so it guards against corruption, not against a compromised release.
 
 ## License
 

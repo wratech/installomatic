@@ -31,6 +31,5 @@ $DefaultLabel            = ''        # e.g. 'firefox'
 $DefaultReportOnly       = $false    # $true: say what would happen, change nothing
 $DefaultInstallIfMissing = $false    # $true: also install where the app isn't installed
 $DefaultCloseRunning     = $false    # $true: close the app if open, instead of skipping (exit 2)
-$UserAgent               = ''        # sent to the Evergreen API; default 'Installomatic/<version>'.
-                                     # A short 'YourOrg/Installomatic' style string is fine. No URLs or parentheses.
+$UserAgent               = ''        # sent to the GitHub API; default 'Installomatic/<version>'.
 # ----------------------------------------------------------------------------------------------

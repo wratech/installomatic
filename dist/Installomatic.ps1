@@ -31,8 +31,7 @@ $DefaultLabel            = ''        # e.g. 'firefox'
 $DefaultReportOnly       = $false    # $true: say what would happen, change nothing
 $DefaultInstallIfMissing = $false    # $true: also install where the app isn't installed
 $DefaultCloseRunning     = $false    # $true: close the app if open, instead of skipping (exit 2)
-$UserAgent               = ''        # sent to the Evergreen API; default 'Installomatic/<version>'.
-                                     # A short 'YourOrg/Installomatic' style string is fine. No URLs or parentheses.
+$UserAgent               = ''        # sent to the GitHub API; default 'Installomatic/<version>'.
 # ----------------------------------------------------------------------------------------------
 
 #region engine/00-Init.ps1
@@ -43,6 +42,7 @@ $script:ImLabels       = [ordered]@{}
 $script:ImExitCode     = 1
 $script:ImLastExitCode = $null
 $script:ImDownloaded   = $null
+$script:ImMsiVersion   = $null
 #endregion
 
 #region engine/10-Util.ps1
@@ -211,46 +211,25 @@ function Get-ImInstalledApp {
 # Where the latest release comes from. Each source returns, for one architecture, either $null
 # (no build for it) or: Arch, Version (string), Url, Sha256 (optional).
 
-$script:ImEvergreenApi   = 'https://evergreen-api.stealthpuppy.com/app/'
-$script:ImEvergreenCache = @{}
+$script:ImSourceCache = @{}
 
-function Get-ImEvergreenRows {
-  # Aaron Parker's Evergreen, through its hosted API (plain HTTPS JSON, no module needed).
-  # If the API fails and the Evergreen module is installed, uses the module instead.
-  param([string]$App)
-  if ($script:ImEvergreenCache.ContainsKey($App)) { return $script:ImEvergreenCache[$App] }   # unrolled by return
-  try {
-    $rows = Invoke-RestMethod -Uri ($script:ImEvergreenApi + $App) -UserAgent $script:ImUserAgent -UseBasicParsing
-  } catch {
-    $apiError = $_.Exception.Message
-    if (Get-Command Get-EvergreenApp -ErrorAction SilentlyContinue) {
-      $rows = Get-EvergreenApp -Name $App 6>$null
-    } else {
-      throw "Evergreen API failed for '$App': $apiError"
-    }
-  }
-  # PowerShell 5.1's Invoke-RestMethod hands back a JSON array as one object: unroll it.
-  $rows = @($rows | ForEach-Object { $_ })
-  $script:ImEvergreenCache[$App] = $rows
-  $rows
-}
-
-function Get-ImEvergreenRelease {
+function Get-ImGitHubRelease {
+  # A vendor's own GitHub releases (latest, not pre-release). Version from the tag; one asset per
+  # architecture picked by regex; SHA256 from GitHub's asset digest.
+  # Note: the GitHub API allows 60 unauthenticated calls an hour per IP.
   param([hashtable]$Source, [string]$Arch)
-  $map = @{ arm64 = 'arm64'; x64 = 'x64'; x86 = 'x86' }
-  if ($Source.ArchMap) { foreach ($k in $Source.ArchMap.Keys) { $map[$k] = $Source.ArchMap[$k] } }
-  $want = $map[$Arch]; if (-not $want) { return $null }
-  $rows = @(Get-ImEvergreenRows $Source.App | Where-Object { $_.Architecture -eq $want })
-  if ($Source.Filter) {
-    foreach ($k in $Source.Filter.Keys) { $v = $Source.Filter[$k]; $rows = @($rows | Where-Object { [string]$_.$k -eq [string]$v }) }
+  $pattern = $Source.Assets[$Arch]; if (-not $pattern) { return $null }
+  $key = "github|$($Source.Repo)"
+  if (-not $script:ImSourceCache.ContainsKey($key)) {
+    $script:ImSourceCache[$key] = Invoke-RestMethod -Uri "https://api.github.com/repos/$($Source.Repo)/releases/latest" -UserAgent $script:ImUserAgent -UseBasicParsing
   }
-  if ($Source.UriMatch) { $rows = @($rows | Where-Object { $_.URI -match $Source.UriMatch }) }
-  if ($rows.Count -eq 0) { return $null }
-  if ($rows.Count -gt 1) {
-    throw ("Evergreen '{0}' filter matched {1} rows for {2}; the label must narrow it to one: {3}" -f $Source.App, $rows.Count, $Arch, (($rows | ForEach-Object { $_.URI }) -join ' '))
-  }
-  $r = $rows[0]
-  [pscustomobject]@{ Arch = $Arch; Version = [string]$r.Version; Url = [string]$r.URI; Sha256 = [string]$r.Sha256 }
+  $rel = $script:ImSourceCache[$key]
+  $assets = @($rel.assets | ForEach-Object { $_ } | Where-Object { $_.name -match $pattern })
+  if ($assets.Count -eq 0) { return $null }
+  if ($assets.Count -gt 1) { throw ("GitHub asset pattern '{0}' matched {1} files in {2}: {3}" -f $pattern, $assets.Count, $Source.Repo, (($assets | ForEach-Object { $_.name }) -join ' ')) }
+  $sha = if ([string]$assets[0].digest -match '^sha256:([0-9a-fA-F]{64})$') { $Matches[1] } else { '' }
+  $ver = [string]$rel.tag_name -replace '^[vV]', ''
+  [pscustomobject]@{ Arch = $Arch; Version = $ver; Url = [string]$assets[0].browser_download_url; Sha256 = $sha }
 }
 
 function Get-ImWingetRelease {
@@ -260,15 +239,15 @@ function Get-ImWingetRelease {
   $id = $Source.Id
   $path = 'manifests/' + $id.Substring(0, 1).ToLower() + '/' + $id.Replace('.', '/')
   $key = "winget|$id"
-  if (-not $script:ImEvergreenCache.ContainsKey($key)) {
+  if (-not $script:ImSourceCache.ContainsKey($key)) {
     $dirs = @(Invoke-RestMethod -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/$path" -UserAgent $script:ImUserAgent -UseBasicParsing | ForEach-Object { $_ })
     $best = $dirs | Where-Object { $_.type -eq 'dir' -and (ConvertTo-ImVersion $_.name) } |
       Sort-Object { ConvertTo-ImVersion $_.name } -Descending | Select-Object -First 1
     if (-not $best) { throw "No winget manifest versions found for $id." }
     $yaml = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/$path/$($best.name)/$id.installer.yaml" -UserAgent $script:ImUserAgent -UseBasicParsing
-    $script:ImEvergreenCache[$key] = @{ Version = $best.name; Installers = (ConvertFrom-ImWingetYaml $yaml) }
+    $script:ImSourceCache[$key] = @{ Version = $best.name; Installers = (ConvertFrom-ImWingetYaml $yaml) }
   }
-  $m = $script:ImEvergreenCache[$key]
+  $m = $script:ImSourceCache[$key]
   $scope = if ($Source.Scope) { $Source.Scope } else { 'machine' }
   $hit = @($m.Installers | Where-Object { $_.Architecture -eq $Arch -and (-not $_.Scope -or $_.Scope -eq $scope) })
   if ($Source.InstallerType) { $hit = @($hit | Where-Object { $_.InstallerType -eq $Source.InstallerType }) }
@@ -299,7 +278,7 @@ function Get-ImRelease {
   param([hashtable]$Label, [string]$Arch, $Installed)
   $s = $Label.Source
   switch ($s.Type) {
-    'evergreen' { return Get-ImEvergreenRelease $s $Arch }
+    'github'    { return Get-ImGitHubRelease $s $Arch }
     'winget'    { return Get-ImWingetRelease $s $Arch }
     'vendor'    {
       $r = & $s.Latest $Arch $Installed
@@ -364,7 +343,7 @@ function Get-ImPlan {
 function Save-ImInstaller {
   # Downloads to Folder and checks it before anything runs it. Publisher check needs a Valid
   # Authenticode signature whose subject matches the label's Publisher regex. The sha256 check
-  # compares against the source's hash (weaker: same third party as the URL).
+  # compares against the hash the vendor's release lists (weaker: it comes from the same place as the file).
   param([hashtable]$Label, $Release, [string]$Folder)
   $name = [Uri]::UnescapeDataString(([Uri]$Release.Url).Segments[-1])
   if (-not $name -or $name -eq '/') { $name = 'installer.' + $Label.Installer.Type }
@@ -373,6 +352,26 @@ function Save-ImInstaller {
   Invoke-WebRequest -Uri $Release.Url -OutFile $file -UseBasicParsing
   Test-ImInstaller $Label $Release $file
   $script:ImDownloaded = $file
+  $script:ImMsiVersion = if ($Label.Installer.Type -eq 'msi') { Get-ImMsiVersion $file }
+}
+
+function Get-ImMsiVersion {
+  # ProductVersion straight from an .msi, without installing it. For vendors whose download URL
+  # carries no version, this says what was actually served.
+  param([string]$Path)
+  try {
+    $wi = New-Object -ComObject WindowsInstaller.Installer
+    $db = $wi.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $wi, @($Path, 0))
+    $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @("SELECT Value FROM Property WHERE Property='ProductVersion'"))
+    [void]$view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null)
+    $rec = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+    $v = if ($rec) { $rec.GetType().InvokeMember('StringData', 'GetProperty', $null, $rec, 1) }
+    [void]$view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null)
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($view)
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($db)
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($wi)
+    return [string]$v
+  } catch { return $null }
 }
 
 function Test-ImInstaller {
@@ -382,7 +381,7 @@ function Test-ImInstaller {
     if (-not $Release.Sha256) { throw 'The label wants a sha256 check, but the source gave no hash.' }
     $h = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash
     if ($h -ne $Release.Sha256.ToUpper()) { throw "Installer hash mismatch: got $h, source says $($Release.Sha256)." }
-    Write-Output "SHA256 matches the source ($h). Note: the installer is checked against the source's hash, not a signature."
+    Write-Output "SHA256 matches the source ($h). Note: checked against the vendor's published hash, not a signature."
     $checked = $true
   }
   if ($Label.Publisher) {
@@ -521,6 +520,13 @@ function Invoke-Installomatic {
   try {
     # 5. Download and check. 6. Uninstall a wrong-architecture build. 7. Install.
     Save-ImInstaller $L $rel $work
+    # An unversioned download URL may serve a different build than the feed said: trust the file.
+    $served = ConvertTo-ImVersion $script:ImMsiVersion
+    if ($served -and $served -ne $latest) {
+      Write-Output "The vendor served $script:ImMsiVersion (the version feed said $($rel.Version)); judging against what was served."
+      $latest = $served
+      if ($plan.Action -eq 'Update' -and $inst.Version -ge $latest) { Write-Output 'Already at the version the vendor serves. Nothing to do.'; $script:ImExitCode = 0; return }
+    }
     if ($plan.Action -eq 'Swap') { Invoke-ImUninstall $L $inst $marker }
     Write-Output "Installing $($L.Name) $($rel.Version) ($($rel.Arch))."
     Invoke-ImInstall $L $script:ImDownloaded
@@ -549,9 +555,10 @@ function Invoke-Installomatic {
 #endregion
 
 #region labels
-$script:ImLabels['7zip'] = # 7-Zip. The .exe installers are the only ones with an arm64 build (no arm64 MSI), and they are
-# NOT Authenticode-signed, so this label checks the download against the SHA256 that Evergreen
-# reports. That is weaker than a signature: the hash comes from the same place as the URL.
+$script:ImLabels['7zip'] = # 7-Zip, from 7-Zip's own GitHub releases (ip7z/7zip). The .exe installers are the only ones with an
+# arm64 build (no arm64 MSI), and they are NOT Authenticode-signed, so this label checks the
+# download against the SHA256 digest GitHub lists for the release asset. That is weaker than a
+# signature: the hash comes from the same place as the file.
 @{
   Name          = '7-Zip'
   Processes     = @('7zFM', '7zG')
@@ -565,10 +572,9 @@ $script:ImLabels['7zip'] = # 7-Zip. The .exe installers are the only ones with a
   Uninstall     = @{ Command = '{InstallDir}\Uninstall.exe'; Args = '/S' }
   Verify        = 'sha256'
   Source        = @{
-    Type     = 'evergreen'
-    App      = '7zip'
-    Filter   = @{ Type = 'exe' }
-    UriMatch = '^https://github\.com/ip7z/7zip/releases/download/[^/]+/7z\d+(-x64|-arm64)?\.exe$'   # 7-Zip's own releases only; leaves out 7zr.exe and the 32-bit 'arm' build
+    Type   = 'github'
+    Repo   = 'ip7z/7zip'
+    Assets = @{ arm64 = '^7z\d+-arm64\.exe$'; x64 = '^7z\d+-x64\.exe$'; x86 = '^7z\d+\.exe$' }   # leaves out 7zr.exe and the 32-bit 'arm' build
   }
 }
 $script:ImLabels['firefox'] = # Mozilla Firefox, release channel, machine-wide. ESR and per-user installs are left alone.
@@ -599,7 +605,10 @@ $script:ImLabels['firefox'] = # Mozilla Firefox, release channel, machine-wide. 
     }
   }
 }
-$script:ImLabels['googlechrome'] = # Google Chrome, Stable channel, enterprise MSI (machine-wide). Evergreen lists arm64, x64 and x86 MSIs.
+$script:ImLabels['googlechrome'] = # Google Chrome, Stable channel, enterprise MSI (machine-wide), straight from Google.
+# Version: Google's VersionHistory API, the newest Stable release rolled out to at least half of
+# users. The MSI URL carries no version, so the engine also reads the downloaded MSI's own
+# ProductVersion and judges the result against what Google actually served.
 @{
   Name          = 'Google Chrome'
   Processes     = @('chrome')
@@ -612,13 +621,21 @@ $script:ImLabels['googlechrome'] = # Google Chrome, Stable channel, enterprise M
     VersionField = 'ProductVersion'
   }
   Installer     = @{ Type = 'msi' }
-  # Chrome's own entry is not the MSI one; its UninstallString is setup.exe --uninstall --system-level.
+  # Used only when Chrome's entry isn't the MSI one (setup.exe --uninstall --system-level).
   Uninstall     = @{ UseUninstallString = $true; Args = '--force-uninstall' }
   Publisher     = 'O=Google LLC'
   Source        = @{
-    Type     = 'evergreen'
-    App      = 'GoogleChrome'
-    Filter   = @{ Channel = 'Stable'; Type = 'msi' }
+    Type   = 'vendor'
+    Latest = {
+      param($Arch, $Installed)
+      $platform = @{ arm64 = 'win_arm64'; x64 = 'win64'; x86 = 'win' }[$Arch]
+      $file     = @{ arm64 = 'googlechromestandaloneenterprise_arm64.msi'; x64 = 'googlechromestandaloneenterprise64.msi'; x86 = 'googlechromestandaloneenterprise.msi' }[$Arch]
+      $r = Invoke-RestMethod -Uri "https://versionhistory.googleapis.com/v1/chrome/platforms/$platform/channels/stable/versions/all/releases?filter=endtime=none" -UseBasicParsing
+      $v = @($r.releases | ForEach-Object { $_ } | Where-Object { [double]$_.fraction -ge 0.5 } |
+             Sort-Object { ConvertTo-ImVersion $_.version } -Descending)[0].version
+      if (-not $v) { return $null }
+      @{ Version = $v; Url = "https://dl.google.com/dl/chrome/install/$file" }
+    }
   }
 }
 #endregion

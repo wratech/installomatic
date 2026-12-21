@@ -64,6 +64,13 @@ function Invoke-Installomatic {
   try {
     # 5. Download and check. 6. Uninstall a wrong-architecture build. 7. Install.
     Save-ImInstaller $L $rel $work
+    # An unversioned download URL may serve a different build than the feed said: trust the file.
+    $served = ConvertTo-ImVersion $script:ImMsiVersion
+    if ($served -and $served -ne $latest) {
+      Write-Output "The vendor served $script:ImMsiVersion (the version feed said $($rel.Version)); judging against what was served."
+      $latest = $served
+      if ($plan.Action -eq 'Update' -and $inst.Version -ge $latest) { Write-Output 'Already at the version the vendor serves. Nothing to do.'; $script:ImExitCode = 0; return }
+    }
     if ($plan.Action -eq 'Swap') { Invoke-ImUninstall $L $inst $marker }
     Write-Output "Installing $($L.Name) $($rel.Version) ($($rel.Arch))."
     Invoke-ImInstall $L $script:ImDownloaded

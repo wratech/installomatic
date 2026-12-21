@@ -5,3 +5,4 @@ $script:ImLabels       = [ordered]@{}
 $script:ImExitCode     = 1
 $script:ImLastExitCode = $null
 $script:ImDownloaded   = $null
+$script:ImMsiVersion   = $null

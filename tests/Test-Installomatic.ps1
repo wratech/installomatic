@@ -89,11 +89,11 @@ if (-not $SkipNetwork) {
   $rel = Get-ImRelease $script:ImLabels['firefox'] 'arm64' (Inst 'x64' '1.0' 'Mozilla Firefox (x64 de)')
   Check 'firefox keeps installed locale (de)' ($rel.Url -match '/win64-aarch64/de/')
 
-  # Each Evergreen label must resolve to exactly one row per architecture.
+  # Each vendor/GitHub label must give exactly one download per architecture.
   foreach ($l in 'googlechrome', '7zip') {
     foreach ($a in 'arm64', 'x64', 'x86') {
-      try { $rel = Get-ImRelease $script:ImLabels[$l] $a $null; Check "evergreen $l $a -> one row" ([bool]$rel.Url) $rel.Url; Write-Output "      $l $a $($rel.Version) $($rel.Url)" }
-      catch { Check "evergreen $l $a -> one row" $false $_.Exception.Message }
+      try { $rel = Get-ImRelease $script:ImLabels[$l] $a $null; Check "source $l $a -> one download" ([bool]$rel.Url) $rel.Url; Write-Output "      $l $a $($rel.Version) $($rel.Url)" }
+      catch { Check "source $l $a -> one download" $false $_.Exception.Message }
     }
   }
   # winget source (not used by a label yet).
@@ -125,6 +125,7 @@ if (-not $SkipNetwork) {
           try { $null = Test-ImInstaller $L2 $rel $script:ImDownloaded; Check 'wrong publisher is refused' $false }
           catch { Check 'wrong publisher is refused' ($_.Exception.Message -match 'not trusted') }
         }
+        if ($l -eq 'googlechrome') { Write-Output "      MSI ProductVersion read from file: $script:ImMsiVersion (feed said $($rel.Version))"; Check 'chrome MSI version readable' ([bool](ConvertTo-ImVersion $script:ImMsiVersion)) }
         Write-Output ("      PE of downloaded {0}: {1}" -f $l, (Get-ImPEMachine $script:ImDownloaded))
       }
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
