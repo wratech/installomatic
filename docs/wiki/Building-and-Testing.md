@@ -43,6 +43,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-Installomat
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-Installomatic.ps1 -SkipNetwork    # offline: unit tests only
 ```
 
+To save time, run the three parts side by side in separate windows: `-Part Unit`, `-Part Labels` and
+`-Part Downloads`.
+
 The tests **never install anything**. They cover:
 
 - the version normaliser and the planner (every plan, including swaps on ARM64 and x64);
@@ -52,6 +55,9 @@ The tests **never install anything**. They cover:
 - downloading the ARM64 installers to a temp folder and checking signature or hash, plus a wrong
   publisher and a wrong hash being refused;
 - exit 2 when the app is open, without downloading;
+- full runs with a fake label and fake actions: install, update, swap, failed install, and finishing a
+  swap that failed last time;
+- waiting for an installer without waiting for what it leaves running;
 - the uninstall command each label would use for what's actually installed.
 
 To load the functions without running anything (as the tests do), set `$InstallomaticNoRun = $true`

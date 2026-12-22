@@ -4,11 +4,11 @@ Each label is one app. List the ones in your build with `-ListLabels`.
 
 | Label | App | Builds | Version comes from | Download checked by | Status |
 |---|---|---|---|---|---|
-| `firefox` | Mozilla Firefox (release) | arm64, x64, x86 | Mozilla product-details | Signature: Mozilla Corporation | Real installs and an x64-to-ARM64 swap proven |
+| `firefox` | Mozilla Firefox (release) | arm64, x64, x86 | Mozilla product-details | Signature: Mozilla Corporation | Report-only tested. The script it was ported from has done real installs and an x64-to-ARM64 swap |
 | `googlechrome` | Google Chrome (Stable, enterprise MSI) | arm64, x64, x86 | Google VersionHistory API | Signature: Google LLC | Report-only tested |
 | `zoom` | Zoom Workplace (MSI) | arm64, x64, x86 | Zoom download API | Signature: Zoom Communications | Report-only tested |
 | `ringcentral` | RingCentral desktop (MSI) | arm64, x64 | RingCentral update feed | Signature: RingCentral, Inc. | Report-only tested |
-| `citrixworkspace` | Citrix Workspace app | arm64, x64, x86 | Citrix auto-update catalog | Signature: Citrix Systems | Download URLs tested; detection not yet checked on a device with Citrix |
+| `citrixworkspace` | Citrix Workspace app | arm64, x64, x86 | Citrix auto-update catalog | Signature: Citrix Systems | Download URLs tested; ARM64 installer inspected; detection not yet checked on a device with Citrix |
 | `adobeacrobat` | Adobe Acrobat / Reader (unified) | x64; **x86 on ARM64** | Adobe Reader products API | Signature: Adobe Inc. | Report-only tested |
 | `7zip` | 7-Zip | arm64, x64, x86 | 7-Zip GitHub releases | **SHA256 only** (unsigned) | Report-only tested |
 
@@ -53,6 +53,8 @@ Installomatic hasn't run yet.
 - The ARM64 installer won't install over the emulated (x86) build. Installomatic's swap uninstalls
   the old build first.
 - Installs with `/silent /noreboot /AutoUpdateCheck=auto /EnableCEIP=false`.
+- The version comes from the uninstall entry, because Citrix's exes carry their own component versions
+  (`wfica32.exe` is 26.3.20.5 in package 26.3.20.31). The architecture still comes from the exe.
 
 ### adobeacrobat
 - **ARM64 devices get the 32-bit build.** Adobe supports only the 32-bit (x86) Acrobat and Reader

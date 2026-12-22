@@ -12,13 +12,10 @@
   Detect        = @{
     DisplayName  = '^Citrix Workspace \d'
     Exclude      = 'Inside|Plugin|Add-in'
-    Exe          = @('{InstallDir}\wfica32.exe', '{InstallDir}\wfica.exe',
-                     '{InstallDir}\ICA Client\wfica32.exe', '{InstallDir}\ICA Client\wfica.exe',
-                     '{ProgramFiles}\Citrix\Citrix Workspace *\ICA Client\wfica*.exe',
-                     '{ProgramFiles}\Citrix\Citrix Workspace *\wfica*.exe',
-                     '{ProgramFiles}\Citrix\ICA Client\wfica*.exe',
-                     '{ProgramFilesX86}\Citrix\ICA Client\wfica32.exe')
-    VersionField = 'ProductVersion'
+    Exe          = @('{ProgramFiles}\Citrix\ICA Client\wfica32.exe', '{ProgramFilesX86}\Citrix\ICA Client\wfica32.exe')
+    # The exes carry their own component versions (wfica32.exe 26.3.20.5 in package 26.3.20.31), so
+    # compare the entry's version, as Citrix's own catalog does. The exe still decides the architecture.
+    VersionField = 'DisplayVersion'
   }
   Installer     = @{ Type = 'exe'; Args = '/silent /noreboot /AutoUpdateCheck=auto /EnableCEIP=false' }
   # The entry's UninstallString is TrolleyExpress.exe /uninstall /cleanup.

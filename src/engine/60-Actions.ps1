@@ -60,8 +60,16 @@ function Test-ImInstaller {
 function Invoke-ImProcess {
   param([string]$FilePath, [string]$Arguments)
   Write-Output "Running: `"$FilePath`" $Arguments"
-  $p = if ($Arguments) { Start-Process -FilePath $FilePath -ArgumentList $Arguments -Wait -PassThru -WindowStyle Hidden }
-       else { Start-Process -FilePath $FilePath -Wait -PassThru -WindowStyle Hidden }
+  # Waits for this process only. Start-Process -Wait also waits for everything the process leaves
+  # behind, so an installer that starts the app's background processes would never return.
+  $start = @{ FilePath = $FilePath; PassThru = $true; WindowStyle = 'Hidden' }
+  if ($Arguments) { $start.ArgumentList = $Arguments }
+  $p = Start-Process @start
+  $null = $p.Handle      # without this, PowerShell 5.1 can lose the exit code
+  if (-not $p.WaitForExit([int]($script:ImProcessMinutes * 60000))) {
+    $script:ImKeepWork = $true
+    throw "'$(Split-Path $FilePath -Leaf)' was still running after $script:ImProcessMinutes minutes. It was left running."
+  }
   $script:ImLastExitCode = $p.ExitCode
   Write-Output "Exit code: $($p.ExitCode)"
 }

@@ -81,6 +81,10 @@ The installer runs silently (MSI `/qn /norestart`, NSIS `/S`, Inno `/VERYSILENT 
 label's switches). Then the run passes only if the exe on disk is the **target architecture** and
 **at least the latest version**. Installer exit codes are reported but don't decide the result.
 
+It waits up to 45 minutes for the installer itself, not for anything the installer leaves running,
+then up to 5 minutes for the app to appear. An installer still going after 45 minutes is an error; it
+is left running and its temp files are kept.
+
 On success the swap marker is removed. If the install failed after an uninstall, the output says
 so in capitals: the device may now have no copy of the app. The next run reinstalls it even
 without `-InstallIfMissing`.

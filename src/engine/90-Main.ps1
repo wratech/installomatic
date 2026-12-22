@@ -7,6 +7,11 @@ function Test-ImLabel {
   if (-not $L.Publisher -and $L.Verify -ne 'sha256') { throw "Label '$Name' needs Publisher (signature check) or Verify = 'sha256'." }
 }
 
+function Write-ImMissingApp {
+  param([hashtable]$L)
+  Write-Output "THIS DEVICE MAY HAVE NO $($L.Name.ToUpper()) NOW (the old build was uninstalled). The next run reinstalls it even without -InstallIfMissing, but a deployment that targets only devices that have the app won't pick it up."
+}
+
 function Invoke-Installomatic {
   param([string]$LabelName, [bool]$ReportOnly, [bool]$InstallIfMissing, [bool]$CloseRunning)
   $script:ImExitCode = 1
@@ -76,7 +81,7 @@ function Invoke-Installomatic {
     Invoke-ImInstall $L $script:ImDownloaded
 
     # 8. Pass or fail on what's on disk.
-    $want = $rel.Arch; $ok = $false; $deadline = (Get-Date).AddMinutes(2)
+    $want = $rel.Arch; $ok = $false; $deadline = (Get-Date).AddMinutes($script:ImVerifyMinutes)
     do {
       Start-Sleep -Seconds 3
       $after = Get-ImInstalledApp $L
@@ -88,11 +93,13 @@ function Invoke-Installomatic {
       $script:ImExitCode = 0; return
     }
     Write-Output ("{0} {1} ({2}) not found after install. On disk now: {3} {4} ({5})." -f $L.Name, $rel.Version, $want, $after.Exe, $after.Version, $after.Arch)
-    if (Test-Path -LiteralPath $marker) {
-      Write-Output "THIS DEVICE MAY HAVE NO $($L.Name.ToUpper()) NOW (the old build was uninstalled). The next run reinstalls it even without -InstallIfMissing, but a deployment that targets only devices that have the app won't pick it up."
-    }
-    $script:ImExitCode = if ($script:ImLastExitCode -and $script:ImLastExitCode -notin 3010, 1641) { $script:ImLastExitCode } else { 1 }
+    if (Test-Path -LiteralPath $marker) { Write-ImMissingApp $L }
+    $script:ImExitCode = 1   # not the installer's own code (shown above): a 2 would read as 'skipped'
+  } catch {
+    Write-Output "Error: $($_.Exception.Message)"
+    $script:ImExitCode = 1
+    if ((Test-Path -LiteralPath $marker) -and -not (Get-ImInstalledApp $L).Exe) { Write-ImMissingApp $L }
   } finally {
-    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $script:ImKeepWork) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
   }
 }

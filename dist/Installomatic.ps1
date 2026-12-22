@@ -43,6 +43,9 @@ $script:ImExitCode     = 1
 $script:ImLastExitCode = $null
 $script:ImDownloaded   = $null
 $script:ImMsiVersion   = $null
+$script:ImKeepWork     = $false   # set when an installer is still running, so its files aren't deleted
+$script:ImProcessMinutes = 45     # longest wait for one installer or uninstaller
+$script:ImVerifyMinutes  = 5      # after the installer exits, how long the app may take to appear
 #endregion
 
 #region engine/10-Util.ps1
@@ -212,7 +215,7 @@ function Get-ImInstalledApp {
     InstallDir = $dir
     Exe        = $exe
     Arch       = $(if ($exe) { Get-ImPEMachine $exe })
-    Version    = $(if ($exe) { Get-ImFileVersion $exe $field })
+    Version    = $(if (-not $exe) { $null } elseif ($field -eq 'DisplayVersion') { ConvertTo-ImVersion $entry.DisplayVersion } else { Get-ImFileVersion $exe $field })
   }
 }
 #endregion
@@ -366,8 +369,16 @@ function Test-ImInstaller {
 function Invoke-ImProcess {
   param([string]$FilePath, [string]$Arguments)
   Write-Output "Running: `"$FilePath`" $Arguments"
-  $p = if ($Arguments) { Start-Process -FilePath $FilePath -ArgumentList $Arguments -Wait -PassThru -WindowStyle Hidden }
-       else { Start-Process -FilePath $FilePath -Wait -PassThru -WindowStyle Hidden }
+  # Waits for this process only. Start-Process -Wait also waits for everything the process leaves
+  # behind, so an installer that starts the app's background processes would never return.
+  $start = @{ FilePath = $FilePath; PassThru = $true; WindowStyle = 'Hidden' }
+  if ($Arguments) { $start.ArgumentList = $Arguments }
+  $p = Start-Process @start
+  $null = $p.Handle      # without this, PowerShell 5.1 can lose the exit code
+  if (-not $p.WaitForExit([int]($script:ImProcessMinutes * 60000))) {
+    $script:ImKeepWork = $true
+    throw "'$(Split-Path $FilePath -Leaf)' was still running after $script:ImProcessMinutes minutes. It was left running."
+  }
   $script:ImLastExitCode = $p.ExitCode
   Write-Output "Exit code: $($p.ExitCode)"
 }
@@ -428,6 +439,11 @@ function Test-ImLabel {
   foreach ($f in 'Name', 'Detect', 'Installer', 'Source') { if (-not $L[$f]) { throw "Label '$Name' has no $f." } }
   if (-not $L.Detect.DisplayName -or -not $L.Detect.Exe) { throw "Label '$Name': Detect needs DisplayName and Exe." }
   if (-not $L.Publisher -and $L.Verify -ne 'sha256') { throw "Label '$Name' needs Publisher (signature check) or Verify = 'sha256'." }
+}
+
+function Write-ImMissingApp {
+  param([hashtable]$L)
+  Write-Output "THIS DEVICE MAY HAVE NO $($L.Name.ToUpper()) NOW (the old build was uninstalled). The next run reinstalls it even without -InstallIfMissing, but a deployment that targets only devices that have the app won't pick it up."
 }
 
 function Invoke-Installomatic {
@@ -499,7 +515,7 @@ function Invoke-Installomatic {
     Invoke-ImInstall $L $script:ImDownloaded
 
     # 8. Pass or fail on what's on disk.
-    $want = $rel.Arch; $ok = $false; $deadline = (Get-Date).AddMinutes(2)
+    $want = $rel.Arch; $ok = $false; $deadline = (Get-Date).AddMinutes($script:ImVerifyMinutes)
     do {
       Start-Sleep -Seconds 3
       $after = Get-ImInstalledApp $L
@@ -511,12 +527,14 @@ function Invoke-Installomatic {
       $script:ImExitCode = 0; return
     }
     Write-Output ("{0} {1} ({2}) not found after install. On disk now: {3} {4} ({5})." -f $L.Name, $rel.Version, $want, $after.Exe, $after.Version, $after.Arch)
-    if (Test-Path -LiteralPath $marker) {
-      Write-Output "THIS DEVICE MAY HAVE NO $($L.Name.ToUpper()) NOW (the old build was uninstalled). The next run reinstalls it even without -InstallIfMissing, but a deployment that targets only devices that have the app won't pick it up."
-    }
-    $script:ImExitCode = if ($script:ImLastExitCode -and $script:ImLastExitCode -notin 3010, 1641) { $script:ImLastExitCode } else { 1 }
+    if (Test-Path -LiteralPath $marker) { Write-ImMissingApp $L }
+    $script:ImExitCode = 1   # not the installer's own code (shown above): a 2 would read as 'skipped'
+  } catch {
+    Write-Output "Error: $($_.Exception.Message)"
+    $script:ImExitCode = 1
+    if ((Test-Path -LiteralPath $marker) -and -not (Get-ImInstalledApp $L).Exe) { Write-ImMissingApp $L }
   } finally {
-    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $script:ImKeepWork) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
   }
 }
 #endregion
@@ -594,13 +612,10 @@ $script:ImLabels['citrixworkspace'] = # Citrix Workspace app, machine-wide, stra
   Detect        = @{
     DisplayName  = '^Citrix Workspace \d'
     Exclude      = 'Inside|Plugin|Add-in'
-    Exe          = @('{InstallDir}\wfica32.exe', '{InstallDir}\wfica.exe',
-                     '{InstallDir}\ICA Client\wfica32.exe', '{InstallDir}\ICA Client\wfica.exe',
-                     '{ProgramFiles}\Citrix\Citrix Workspace *\ICA Client\wfica*.exe',
-                     '{ProgramFiles}\Citrix\Citrix Workspace *\wfica*.exe',
-                     '{ProgramFiles}\Citrix\ICA Client\wfica*.exe',
-                     '{ProgramFilesX86}\Citrix\ICA Client\wfica32.exe')
-    VersionField = 'ProductVersion'
+    Exe          = @('{ProgramFiles}\Citrix\ICA Client\wfica32.exe', '{ProgramFilesX86}\Citrix\ICA Client\wfica32.exe')
+    # The exes carry their own component versions (wfica32.exe 26.3.20.5 in package 26.3.20.31), so
+    # compare the entry's version, as Citrix's own catalog does. The exe still decides the architecture.
+    VersionField = 'DisplayVersion'
   }
   Installer     = @{ Type = 'exe'; Args = '/silent /noreboot /AutoUpdateCheck=auto /EnableCEIP=false' }
   # The entry's UninstallString is TrolleyExpress.exe /uninstall /cleanup.

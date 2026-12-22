@@ -5,7 +5,7 @@
 | Code | Meaning | What to do |
 |---|---|---|
 | **0** | Done, already up to date, or nothing to do (e.g. not installed and no `-InstallIfMissing`) | Nothing |
-| **1** | Error: no network, unknown label, untrusted download, install didn't check out, ... | Read the output |
+| **1** | Error: no network, unknown label, untrusted download, install didn't check out, ... | Read the output; the installer's own code is on its `Exit code:` line |
 | **2** | Skipped: the app was open | The next run tries again; or use `-CloseRunning` |
 
 ## Output
@@ -45,5 +45,6 @@ Installed: Zoom Workplace (ARM64) 7.2.5.51704 (arm64) at C:\Program Files\Zoom\b
 | `Installer signature not trusted: ...` | The download isn't signed by the expected publisher. Nothing was installed. |
 | `Installer hash mismatch` | SHA256 check failed. Nothing was installed. |
 | `THIS DEVICE MAY HAVE NO <APP> NOW` | A swap uninstalled the old build and the new one didn't check out. The next run reinstalls it. |
+| `... was still running after 45 minutes. It was left running.` | The installer or uninstaller hung. Check the device. |
 | `the source offers no build for ...` | The vendor has nothing for this device's architectures. |
 | `The vendor served X (the version feed said Y)` | Chrome only: the MSI was newer or older than the feed; judged against the file. |

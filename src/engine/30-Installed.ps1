@@ -71,6 +71,6 @@ function Get-ImInstalledApp {
     InstallDir = $dir
     Exe        = $exe
     Arch       = $(if ($exe) { Get-ImPEMachine $exe })
-    Version    = $(if ($exe) { Get-ImFileVersion $exe $field })
+    Version    = $(if (-not $exe) { $null } elseif ($field -eq 'DisplayVersion') { ConvertTo-ImVersion $entry.DisplayVersion } else { Get-ImFileVersion $exe $field })
   }
 }

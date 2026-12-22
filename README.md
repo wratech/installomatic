@@ -75,8 +75,9 @@ The same pages are in [`docs/wiki/`](docs/wiki/) in this repository.
 ## Status
 
 Version 0.1.0, early. Detection, planning, version lookups and download verification are tested on
-ARM64 hardware for every label. Real installs and an x64-to-ARM64 swap are proven for Firefox; the
-other labels' install paths haven't run yet. Test on one device before rolling out.
+ARM64 hardware for every label. **No label has done a real install through Installomatic yet.** The
+script the `firefox` label was ported from has, including an x64-to-ARM64 swap. Test on one device
+before rolling out.
 
 ## Contributing
 

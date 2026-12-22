@@ -1,10 +1,15 @@
 <#
 .SYNOPSIS
-  Tests for dist/Installomatic.ps1. Changes nothing on the device: every run is report-only,
-  and installers are only downloaded to a temp folder to check them, never run.
+  Tests for dist/Installomatic.ps1. Changes nothing on the device: runs of real labels are
+  report-only, full runs use a fake label with fake actions, and installers are only downloaded
+  to a temp folder to check them, never run.
   powershell.exe -NoProfile -File .\tests\Test-Installomatic.ps1 [-SkipNetwork] [-SkipDownloads]
+  -Part Unit, Labels or Downloads runs one part, so the three can run side by side.
 #>
-param([switch]$SkipNetwork, [switch]$SkipDownloads)
+param([switch]$SkipNetwork, [switch]$SkipDownloads, [ValidateSet('All', 'Unit', 'Labels', 'Downloads')][string]$Part = 'All')
+$doUnit      = $Part -in 'All', 'Unit'
+$doLabels    = $Part -in 'All', 'Labels' -and -not $SkipNetwork
+$doDownloads = $Part -in 'All', 'Downloads' -and -not $SkipNetwork -and -not $SkipDownloads
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -16,6 +21,7 @@ function Check([string]$What, [bool]$Ok, [string]$Detail = '') {
   if ($Ok) { $script:pass++; Write-Output "PASS  $What" } else { $script:fail++; Write-Output "FAIL  $What  $Detail" }
 }
 
+if ($doUnit) {
 # --- Version normaliser ----------------------------------------------------------------------
 Check 'version 26.06 = 26.6.0.0'      ((ConvertTo-ImVersion '26.06') -eq [version]'26.6.0.0')
 Check 'version 153.9.0esr'            ((ConvertTo-ImVersion '153.9.0esr') -eq [version]'153.9.0.0')
@@ -45,6 +51,7 @@ Check 'plan: entry but no exe -> Repair'                  ((P $true $null $null 
 
 Check 'adobeacrobat on arm64 -> x86 only' (((Get-ImArchPreference 'arm64' @('x64','x86') @{ arm64 = @('x86') }) -join ',') -eq 'x86')
 Check 'adobeacrobat on x64 -> x64 then x86' (((Get-ImArchPreference 'x64' @('x64','x86') @{ arm64 = @('x86') }) -join ',') -eq 'x64,x86')
+}
 
 # --- Simulated end-to-end runs (real labels, faked device/installed/release) -----------------
 $realDevice = ${function:Get-ImDeviceArch}; $realInstalled = ${function:Get-ImInstalledApp}; $realRelease = ${function:Get-ImRelease}
@@ -64,7 +71,7 @@ function Inst($arch, $ver, $name = 'Mozilla Firefox (x64 en-US)') {
 }
 $none = [pscustomobject]@{ Present = $false; Entry = $null; InstallDir = $null; Exe = $null; Arch = $null; Version = $null }
 
-if (-not $SkipNetwork) {
+if ($doLabels) {
   $allLabels = @($script:ImLabels.Keys | Where-Object { $_ -ne 'fake-open' } | Sort-Object)
   foreach ($l in $allLabels) {
     $lab = $script:ImLabels[$l]
@@ -108,8 +115,10 @@ if (-not $SkipNetwork) {
       catch { Check "source $l $a -> one download" $false $_.Exception.Message }
     }
   }
-  # --- Download checks: download only, never run -------------------------------------------
-  if (-not $SkipDownloads) {
+}
+
+# --- Download checks: download only, never run ---------------------------------------------
+if ($doDownloads) {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('Installomatic-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
@@ -133,28 +142,95 @@ if (-not $SkipNetwork) {
         Write-Output ("      PE of downloaded {0}: {1}" -f $l, (Get-ImPEMachine $script:ImDownloaded))
       }
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
-  }
 }
 
 # --- Open app -> exit 2 before any download (fake label watching this PowerShell process) ----
 $fake = $script:ImLabels['7zip'].Clone(); $fake.Processes = @('powershell'); $fake.Name = 'Fake'
 $script:ImLabels['fake-open'] = $fake
-if (-not $SkipNetwork) {
+if ($doLabels) {
+  $realSave = ${function:Save-ImInstaller}
   Set-Item function:Get-ImInstalledApp { param($L) [pscustomobject]@{ Present = $true; Entry = [pscustomobject]@{ DisplayName = '7-Zip' }; InstallDir = 'C:\Fake'; Exe = 'C:\Fake\7z.exe'; Arch = 'arm64'; Version = [version]'1.0.0.0' } }
   Set-Item function:Save-ImInstaller { throw 'must not download' }
   $out = Invoke-Installomatic -LabelName 'fake-open' -ReportOnly $false -InstallIfMissing $false -CloseRunning $false
   Write-Output "      open   $($out -join ' | ')"
   Check 'app open -> exit 2, no download' ($script:ImExitCode -eq 2 -and ($out -join ' ') -match 'is open. Skipping')
-  Set-Item function:Get-ImInstalledApp $realInstalled
+  Set-Item function:Get-ImInstalledApp $realInstalled; Set-Item function:Save-ImInstaller $realSave
 }
 
 # --- Uninstall command each label would use against what's really installed ----------------
+if ($doUnit) {
 foreach ($l in @($script:ImLabels.Keys | Where-Object { $_ -ne 'fake-open' } | Sort-Object)) {
   $lab = $script:ImLabels[$l]; $i = Get-ImInstalledApp $lab
   if (-not $i.Present) { Write-Output "      uninstall [$l] not installed"; continue }
   $c = Get-ImUninstallCommand $lab $i
   Write-Output ("      uninstall [{0}] entry '{1}' (MSI={2}) -> `"{3}`" {4}" -f $l, $i.Entry.DisplayName, $i.Entry.WindowsInstaller, $c.Exe, $c.Args)
   Check "uninstaller exists for $l" (Test-Path -LiteralPath $c.Exe)
+}
+
+# --- VersionField DisplayVersion: version from the uninstall entry, architecture from the exe ---
+$realEntries = ${function:Get-ImUninstallEntries}
+Set-Item function:Get-ImUninstallEntries { [pscustomobject]@{ DisplayName = 'Suite 1'; DisplayVersion = '26.3.20.31'; InstallLocation = "$env:windir\System32"; SystemComponent = 0 } }
+$i = Get-ImInstalledApp @{ Detect = @{ DisplayName = '^Suite \d'; Exe = @('{InstallDir}\cmd.exe'); VersionField = 'DisplayVersion' } }
+Check 'DisplayVersion: entry version, exe architecture' ($i.Version -eq [version]'26.3.20.31' -and $i.Arch) "$($i.Version) $($i.Arch)"
+$i = Get-ImInstalledApp @{ Detect = @{ DisplayName = '^Suite \d'; Exe = @('{InstallDir}\no-such.exe'); VersionField = 'DisplayVersion' } }
+Check 'DisplayVersion: exe missing -> no version, so it is repaired' ($i.Present -and -not $i.Version)
+Set-Item function:Get-ImUninstallEntries $realEntries
+
+# --- Running an installer: wait for it, not for what it leaves behind ----------------------
+$cmd = "$env:windir\System32\cmd.exe"
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$null = Invoke-ImProcess $cmd '/c start "" /b ping -n 13 127.0.0.1 >nul & exit /b 7'
+Check 'installer that leaves a process running: returns at once, keeps the exit code' ($sw.Elapsed.TotalSeconds -lt 6 -and $script:ImLastExitCode -eq 7) "$($sw.Elapsed.TotalSeconds)s exit $script:ImLastExitCode"
+$script:ImProcessMinutes = 0.02
+try { $null = Invoke-ImProcess $cmd '/c ping -n 5 127.0.0.1 >nul'; Check 'installer that hangs -> error' $false }
+catch { Check 'installer that hangs -> error, temp files kept' ($_.Exception.Message -match 'still running' -and $script:ImKeepWork) }
+$script:ImProcessMinutes = 45; $script:ImKeepWork = $false
+
+# --- Full runs, with a fake label and fake actions: nothing is downloaded or installed ------
+$script:ImLabels['fake-run'] = @{
+  Name = 'Fake'; Detect = @{ DisplayName = '^No Such App$'; Exe = @('C:\NoSuchApp\x.exe') }
+  Installer = @{ Type = 'nsis' }; Publisher = 'O=Nobody'
+  Source = @{ Type = 'vendor'; Latest = { param($Arch, $Installed) @{ Version = '2.0'; Url = 'https://nosuchhost.invalid/x.exe' } } }
+}
+$fakes = 'Get-ImDeviceArch', 'Get-ImInstalledApp', 'Save-ImInstaller', 'Invoke-ImUninstall', 'Invoke-ImInstall'
+$real = @{}; foreach ($f in $fakes) { $real[$f] = (Get-Item "function:$f").ScriptBlock }
+$realProgramData = $env:ProgramData
+$env:ProgramData = Join-Path ([IO.Path]::GetTempPath()) ('Installomatic-pd-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$marker = Join-Path $env:ProgramData 'Installomatic\fake-run.swap-pending'
+$script:ImVerifyMinutes = 0.01
+try {
+  Set-Item function:Get-ImDeviceArch { 'arm64' }
+  Set-Item function:Get-ImInstalledApp { param($L) $script:state }
+  Set-Item function:Save-ImInstaller { param($L, $R, $F) $script:steps += 'download'; $script:ImDownloaded = 'x.exe' }
+  Set-Item function:Invoke-ImUninstall { param($L, $I, $M) $script:steps += 'uninstall'; New-Item -ItemType Directory (Split-Path $M) -Force | Out-Null; Set-Content $M 'x'; $script:state = $none }
+  Set-Item function:Invoke-ImInstall { param($L, $F) $script:steps += 'install'; $script:ImLastExitCode = $script:instCode; if ($script:instThrows) { throw 'installer blew up' }; if ($script:instResult) { $script:state = $script:instResult } }
+  function FullRun($Start, $Result, [int]$Code = 0, [bool]$Throws = $false, [bool]$IfMissing = $false) {
+    $script:state = $Start; $script:instResult = $Result; $script:instCode = $Code; $script:instThrows = $Throws; $script:steps = @()
+    $o = Invoke-Installomatic -LabelName 'fake-run' -ReportOnly $false -InstallIfMissing $IfMissing -CloseRunning $false
+    @{ Out = ($o -join "`n"); Code = $script:ImExitCode; Steps = ($script:steps -join ','); Marker = (Test-Path $marker) }
+  }
+  $good = Inst 'arm64' '2.0' 'Fake'
+  $r = FullRun $none $good -IfMissing $true
+  Check 'full run: install' ($r.Code -eq 0 -and $r.Steps -eq 'download,install' -and $r.Out -match 'Installed: Fake 2.0') $r.Out
+  $r = FullRun $none $good -Code 3010 -IfMissing $true
+  Check 'full run: installer wants a reboot (3010), app is there -> exit 0' ($r.Code -eq 0) $r.Out
+  $r = FullRun $none $null -IfMissing $true
+  Check 'full run: installer says 0 but app is missing -> exit 1' ($r.Code -eq 1 -and $r.Out -match 'not found after install' -and $r.Out -notmatch 'MAY HAVE NO') $r.Out
+  $r = FullRun $none $null -Code 2 -IfMissing $true
+  Check 'full run: installer fails with 2 -> exit 1, not "skipped"' ($r.Code -eq 1) $r.Out
+  $r = FullRun (Inst 'arm64' '1.0' 'Fake') $good
+  Check 'full run: update, no uninstall' ($r.Code -eq 0 -and $r.Steps -eq 'download,install') $r.Out
+  $r = FullRun (Inst 'x64' '2.0' 'Fake') $good
+  Check 'full run: swap uninstalls first, clears the marker' ($r.Code -eq 0 -and $r.Steps -eq 'download,uninstall,install' -and -not $r.Marker) $r.Out
+  $r = FullRun (Inst 'x64' '2.0' 'Fake') $null -Throws $true
+  Check 'full run: swap whose install errors -> loud warning, marker kept' ($r.Code -eq 1 -and $r.Out -match 'MAY HAVE NO FAKE' -and $r.Marker) $r.Out
+  $r = FullRun $none $good
+  Check 'full run: next run finishes that swap without -InstallIfMissing' ($r.Code -eq 0 -and $r.Out -match 'Plan: reinstall' -and -not $r.Marker) $r.Out
+} finally {
+  foreach ($f in $fakes) { Set-Item "function:$f" $real[$f] }
+  Remove-Item -LiteralPath $env:ProgramData -Recurse -Force -ErrorAction SilentlyContinue
+  $env:ProgramData = $realProgramData; $script:ImVerifyMinutes = 5; $script:ImLabels.Remove('fake-run')
+}
 }
 
 Write-Output ''

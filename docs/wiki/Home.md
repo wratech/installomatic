@@ -40,4 +40,4 @@ signature, and confirms the result on disk.
 Exit codes: **0** done or nothing to do, **1** error, **2** skipped because the app is open.
 
 > Status: 0.1.0, early. Detection, planning and download checks are tested on ARM64 hardware.
-> Real installs have been proven only for Firefox so far; see [Labels](Labels) for each app's status.
+> No label has done a real install through Installomatic yet; see [Labels](Labels) for each app's status.
