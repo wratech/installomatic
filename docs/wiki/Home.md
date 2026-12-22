@@ -40,4 +40,5 @@ signature, and confirms the result on disk.
 Exit codes: **0** done or nothing to do, **1** error, **2** skipped because the app is open.
 
 > Status: 0.1.0, early. Detection, planning and download checks are tested on ARM64 hardware.
-> No label has done a real install through Installomatic yet; see [Labels](Labels) for each app's status.
+> One real install has run so far (a fresh ARM64 Citrix Workspace); no update or swap yet. See
+> [Labels](Labels) for each app's status.

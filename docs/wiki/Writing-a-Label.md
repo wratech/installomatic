@@ -45,6 +45,7 @@ allowed is the `Latest` scriptblock of a `vendor` source, and that should be sma
 | `Detect.VersionField` | no | `ProductVersion` (default), `FileVersion`, `FileParts` (the four numbers of the binary version), or `DisplayVersion` (the uninstall entry's version, for suites whose exes have their own version numbers). |
 | `Installer.Type` | yes | `msi` (`/qn /norestart`), `nsis` (`/S`), `inno` (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`), `exe` (only `Args`). |
 | `Installer.Args` | no | Extra switches (MSI properties, etc.). Required for `exe`. |
+| `Block` | no | Scriptblock given the planned action and the installed app. Return a reason to refuse that change (e.g. Citrix can't change architecture without a restart). The run then changes nothing and exits 1. |
 | `Installer.TrustServedVersion` | no | MSI only: judge against the downloaded MSI's ProductVersion (for unversioned download URLs). |
 | `Uninstall` | no | Used for swaps when the entry isn't an MSI. `Command` + `Args`, or `UseUninstallString = $true` + extra `Args`. Otherwise `QuietUninstallString` is used. |
 | `Publisher` | one of | Regex on the signing certificate's subject. Strongly preferred. |

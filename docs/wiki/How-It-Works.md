@@ -57,6 +57,9 @@ the **target**. So an app with no ARM64 build gets x64 on ARM64, and isn't swapp
 If any of the label's processes are running, the device is skipped with **exit 2**, rather than
 replacing files under a running app. `-CloseRunning` closes them instead.
 
+A label can refuse a change its vendor doesn't support, such as switching Citrix's architecture without
+a restart. The run then says why, changes nothing and exits 1.
+
 ## 7. Download and verify
 
 The installer is downloaded to a new temp folder and checked before it runs:

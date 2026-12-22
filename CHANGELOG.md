@@ -8,5 +8,7 @@
 - Installers are waited on by themselves, with a 45-minute limit, so one that starts the app no
   longer blocks the run. A failed install always exits 1.
 - `Detect.VersionField = 'DisplayVersion'`, used by `citrixworkspace`.
+- `Block`: a label can refuse a change its vendor doesn't support. `citrixworkspace` uses it for
+  architecture changes and for updating the ARM64 preview.
 - Labels: `firefox`, `googlechrome`, `zoom`, `ringcentral`, `citrixworkspace`, `adobeacrobat`
   (32-bit on ARM64, per Adobe), `7zip`.

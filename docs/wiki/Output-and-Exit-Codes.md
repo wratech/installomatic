@@ -42,6 +42,7 @@ Installed: Zoom Workplace (ARM64) 7.2.5.51704 (arm64) at C:\Program Files\Zoom\b
 | Message | Meaning |
 |---|---|
 | `... is open. Skipping; the next run will try again.` | Exit 2. |
+| `Not supported: ...` | The vendor doesn't allow this change (see the label's `Block`). Nothing was changed. Exit 1. |
 | `Installer signature not trusted: ...` | The download isn't signed by the expected publisher. Nothing was installed. |
 | `Installer hash mismatch` | SHA256 check failed. Nothing was installed. |
 | `THIS DEVICE MAY HAVE NO <APP> NOW` | A swap uninstalled the old build and the new one didn't check out. The next run reinstalls it. |

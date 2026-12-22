@@ -100,6 +100,7 @@ if ($doLabels) {
     Write-Output "      wrong  [$l] $($r.Out -replace "`n", ' | ')"
     Check "simulated wrong arch ($wrong on arm64), $l -> swap to $tgt" ($r.Out -match "Plan: replace the $wrong build with $tgt" -and $r.Code -eq 0)
   }
+  Check 'citrix arm64: never the preview (older than 26.7)' ([version](Get-ImRelease $script:ImLabels['citrixworkspace'] 'arm64' $null).Version -ge [version]'26.7')
   # Firefox keeps the installed locale.
   $rel = Get-ImRelease $script:ImLabels['firefox'] 'arm64' (Inst 'x64' '1.0' 'Mozilla Firefox (x64 de)')
   Check 'firefox keeps installed locale (de)' ($rel.Url -match '/win64-aarch64/de/')
@@ -176,6 +177,13 @@ $i = Get-ImInstalledApp @{ Detect = @{ DisplayName = '^Suite \d'; Exe = @('{Inst
 Check 'DisplayVersion: exe missing -> no version, so it is repaired' ($i.Present -and -not $i.Version)
 Set-Item function:Get-ImUninstallEntries $realEntries
 
+$b = $script:ImLabels['citrixworkspace'].Block
+Check 'citrix: architecture change is blocked'       ([bool](& $b 'Swap' (Inst 'x86' '25.11.0.0')))
+Check 'citrix: updating the ARM64 preview is blocked' ([bool](& $b 'Update' (Inst 'arm64' '26.3.20.31')))
+Check 'citrix: updating production ARM64 is allowed' (-not (& $b 'Update' (Inst 'arm64' '26.10.0.31')))
+Check 'citrix: updating x64 is allowed'              (-not (& $b 'Update' (Inst 'x64' '26.3.20.31')))
+Check 'citrix: a fresh install is allowed'           (-not (& $b 'Install' $none))
+
 # --- Running an installer: wait for it, not for what it leaves behind ----------------------
 $cmd = "$env:windir\System32\cmd.exe"
 $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -222,6 +230,12 @@ try {
   Check 'full run: update, no uninstall' ($r.Code -eq 0 -and $r.Steps -eq 'download,install') $r.Out
   $r = FullRun (Inst 'x64' '2.0' 'Fake') $good
   Check 'full run: swap uninstalls first, clears the marker' ($r.Code -eq 0 -and $r.Steps -eq 'download,uninstall,install' -and -not $r.Marker) $r.Out
+  $script:ImLabels['fake-run'].Block = { param($Action, $Installed) if ($Action -eq 'Swap') { 'not this way' } }
+  $r = FullRun (Inst 'x64' '2.0' 'Fake') $good
+  Check 'full run: a change the label blocks -> exit 1, nothing downloaded or uninstalled' ($r.Code -eq 1 -and -not $r.Steps -and -not $r.Marker -and $r.Out -match 'Not supported: not this way') $r.Out
+  $r = FullRun (Inst 'arm64' '1.0' 'Fake') $good
+  Check 'full run: other changes still go through' ($r.Code -eq 0 -and $r.Steps -eq 'download,install') $r.Out
+  $script:ImLabels['fake-run'].Remove('Block')
   $r = FullRun (Inst 'x64' '2.0' 'Fake') $null -Throws $true
   Check 'full run: swap whose install errors -> loud warning, marker kept' ($r.Code -eq 1 -and $r.Out -match 'MAY HAVE NO FAKE' -and $r.Marker) $r.Out
   $r = FullRun $none $good

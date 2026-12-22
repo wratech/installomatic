@@ -3,11 +3,13 @@
 # rolling out (it trails the newest release on the download page by design; a newer installed
 # build counts as up to date). ARM64 and x64 use the versioned full installers on the same host;
 # x86 uses the catalog's own installer, which the catalog lists a SHA256 for.
-# The ARM64 installer won't install over the emulated build, so a wrong-architecture install is
-# uninstalled first (Installomatic's swap does that).
+# ARM64: Citrix supports its native build in production from 2607; 2603 is an evaluation-only preview.
+# https://docs.citrix.com/us/en/citrix-workspace-app-for-windows/2610/citrix-workspace-app-arm64-faq.html
 @{
   Name          = 'Citrix Workspace'
-  Processes     = @('SelfService', 'Receiver', 'wfica32', 'wfica', 'concentr', 'redirector')
+  # An open session only. Receiver, concentr, redirector and others start at every sign-in, so
+  # counting them would skip every update.
+  Processes     = @('wfica32', 'CDViewer')
   Architectures = @('arm64', 'x64', 'x86')
   Detect        = @{
     DisplayName  = '^Citrix Workspace \d'
@@ -22,8 +24,16 @@
     VersionField = 'DisplayVersion'
   }
   Installer     = @{ Type = 'exe'; Args = '/silent /noreboot /AutoUpdateCheck=auto /EnableCEIP=false' }
-  # The entry's UninstallString is TrolleyExpress.exe /uninstall /cleanup.
+  # The entry's UninstallString is bootstrapperhelper.exe /uninstall /cleanup.
   Uninstall     = @{ UseUninstallString = $true; Args = '/silent /noreboot' }
+  Block         = {
+    param($Action, $Installed)
+    if ($Action -eq 'Swap') {
+      'Citrix can only change architecture by uninstall, restart, then install, and Installomatic does not restart devices. Do it by hand: uninstall Citrix, restart, then run this with -InstallIfMissing.'
+    } elseif ($Action -eq 'Update' -and $Installed.Arch -eq 'arm64' -and $Installed.Version -lt [version]'26.7') {
+      'This is the ARM64 preview (2603), which Citrix does not support upgrading. Uninstall Citrix, restart, then run this with -InstallIfMissing.'
+    }
+  }
   Publisher     = 'O="?(Citrix Systems|Cloud Software Group)'
   Source        = @{
     Type   = 'vendor'
@@ -34,6 +44,8 @@
       $cur = @($cat.Catalog.Installers.Installer | Where-Object { $_.Stream -eq 'Current' })[0]
       if (-not $cur) { return $null }
       $v = [string]$cur.Version
+      # Until the Current stream reaches a production ARM64 release, use 2610 from the same host.
+      if ($Arch -eq 'arm64' -and [version]$v -lt [version]'26.7') { $v = '26.10.0.31' }
       switch ($Arch) {
         'arm64' { @{ Version = $v; Url = "$base/Windows/FullInstaller/CitrixWorkspaceFullInstaller_ARM64_$v.exe" } }
         'x64'   { @{ Version = $v; Url = "$base/Windows/FullInstaller/CitrixWorkspaceFullInstaller_x64_$v.exe" } }
