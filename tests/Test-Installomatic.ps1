@@ -178,11 +178,12 @@ Check 'DisplayVersion: exe missing -> no version, so it is repaired' ($i.Present
 Set-Item function:Get-ImUninstallEntries $realEntries
 
 $b = $script:ImLabels['citrixworkspace'].Block
-Check 'citrix: architecture change is blocked'       ([bool](& $b 'Swap' (Inst 'x86' '25.11.0.0')))
-Check 'citrix: updating the ARM64 preview is blocked' ([bool](& $b 'Update' (Inst 'arm64' '26.3.20.31')))
-Check 'citrix: updating production ARM64 is allowed' (-not (& $b 'Update' (Inst 'arm64' '26.10.0.31')))
-Check 'citrix: updating x64 is allowed'              (-not (& $b 'Update' (Inst 'x64' '26.3.20.31')))
-Check 'citrix: a fresh install is allowed'           (-not (& $b 'Install' $none))
+Check 'citrix: emulated to ARM64 is blocked, needs a restart' ((& $b 'Swap' (Inst 'x86' '25.11.0.0') 'arm64') -match 'uninstall, restart, then install')
+Check 'citrix: 32-bit to x64 is left to Citrix'      ((& $b 'Swap' (Inst 'x86' '25.11.0.0') 'x64') -match 'in place')
+Check 'citrix: updating the ARM64 preview is blocked' ([bool](& $b 'Update' (Inst 'arm64' '26.3.20.31') 'arm64'))
+Check 'citrix: updating production ARM64 is allowed' (-not (& $b 'Update' (Inst 'arm64' '26.10.0.31') 'arm64'))
+Check 'citrix: updating x64 is allowed'              (-not (& $b 'Update' (Inst 'x64' '26.3.20.31') 'x64'))
+Check 'citrix: a fresh install is allowed'           (-not (& $b 'Install' $none 'arm64'))
 
 # --- Running an installer: wait for it, not for what it leaves behind ----------------------
 $cmd = "$env:windir\System32\cmd.exe"

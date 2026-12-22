@@ -36,7 +36,7 @@ builds on ARM64 laptops, or replace a native ARM64 install with an emulated one.
 | `googlechrome` | Google Chrome | native |
 | `zoom` | Zoom Workplace | native |
 | `ringcentral` | RingCentral | native |
-| `citrixworkspace` | Citrix Workspace app | native (new installs; won't replace the emulated build) |
+| `citrixworkspace` | Citrix Workspace app | native (new installs and updates; won't change an existing install's architecture) |
 | `adobeacrobat` | Adobe Acrobat / Reader | 32-bit (Adobe supports only x86 on ARM) |
 | `7zip` | 7-Zip | native |
 
@@ -75,8 +75,8 @@ The same pages are in [`docs/wiki/`](docs/wiki/) in this repository.
 ## Status
 
 Version 0.1.0, early. Detection, planning, version lookups and download verification are tested on
-ARM64 hardware for every label. **One real install has run so far:** a fresh ARM64 Citrix Workspace through
-PDQ Connect. No update or architecture swap has run through Installomatic yet, though the script the
+ARM64 hardware for every label. **One real install has run so far:** a fresh ARM64 Citrix Workspace (2603)
+through PDQ Connect. No update or architecture swap has run through Installomatic yet, though the script the
 `firefox` label was ported from has done both. Test on one device before rolling out.
 
 ## Contributing

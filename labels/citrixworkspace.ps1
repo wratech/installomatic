@@ -27,11 +27,14 @@
   # The entry's UninstallString is bootstrapperhelper.exe /uninstall /cleanup.
   Uninstall     = @{ UseUninstallString = $true; Args = '/silent /noreboot' }
   Block         = {
-    param($Action, $Installed)
-    if ($Action -eq 'Swap') {
-      'Citrix can only change architecture by uninstall, restart, then install, and Installomatic does not restart devices. Do it by hand: uninstall Citrix, restart, then run this with -InstallIfMissing.'
+    param($Action, $Installed, $Target)
+    if ($Action -eq 'Swap' -and $Target -eq 'arm64') {
+      'To move to its ARM64 build, Citrix requires uninstall, restart, then install, and Installomatic does not restart devices. By hand: uninstall Citrix, restart, then run this with -InstallIfMissing.'
+    } elseif ($Action -eq 'Swap') {
+      # https://docs.citrix.com/us/en/citrix-workspace-app-for-windows/2610/transition-to-64-bit-faq.html
+      'Citrix moves 32-bit installs to 64-bit in place, with its own installer or auto-update. Installomatic would uninstall first, so it leaves this to Citrix.'
     } elseif ($Action -eq 'Update' -and $Installed.Arch -eq 'arm64' -and $Installed.Version -lt [version]'26.7') {
-      'This is the ARM64 preview (2603), which Citrix does not support upgrading. Uninstall Citrix, restart, then run this with -InstallIfMissing.'
+      'This is the ARM64 preview (2603). Citrix lists upgrades as supported only between production ARM64 builds. Uninstall Citrix, restart, then run this with -InstallIfMissing.'
     }
   }
   Publisher     = 'O="?(Citrix Systems|Cloud Software Group)'

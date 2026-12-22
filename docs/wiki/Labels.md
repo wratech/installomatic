@@ -8,7 +8,7 @@ Each label is one app. List the ones in your build with `-ListLabels`.
 | `googlechrome` | Google Chrome (Stable, enterprise MSI) | arm64, x64, x86 | Google VersionHistory API | Signature: Google LLC | Report-only tested |
 | `zoom` | Zoom Workplace (MSI) | arm64, x64, x86 | Zoom download API | Signature: Zoom Communications | Report-only tested |
 | `ringcentral` | RingCentral desktop (MSI) | arm64, x64 | RingCentral update feed | Signature: RingCentral, Inc. | Report-only tested |
-| `citrixworkspace` | Citrix Workspace app | arm64, x64, x86 | Citrix auto-update catalog | Signature: Citrix Systems | Fresh ARM64 install and detection proven (with 26.3.20.31); updates and x64/x86 installs not run yet |
+| `citrixworkspace` | Citrix Workspace app | arm64, x64, x86 | Citrix auto-update catalog | Signature: Citrix Systems | Fresh ARM64 install and detection proven, but with 2603, not 2610; updates and x64/x86 installs not run yet |
 | `adobeacrobat` | Adobe Acrobat / Reader (unified) | x64; **x86 on ARM64** | Adobe Reader products API | Signature: Adobe Inc. | Report-only tested |
 | `7zip` | 7-Zip | arm64, x64, x86 | 7-Zip GitHub releases | **SHA256 only** (unsigned) | Report-only tested |
 
@@ -54,9 +54,13 @@ Installomatic hasn't run yet.
   build is an evaluation-only preview
   ([Citrix's ARM64 FAQ](https://docs.citrix.com/us/en/citrix-workspace-app-for-windows/2610/citrix-workspace-app-arm64-faq.html)).
   Until the Current stream gets there, ARM64 devices get 2610 (26.10.0.31).
-- **It won't change architecture, or update the ARM64 preview.** Citrix requires an uninstall, a
-  restart and then a clean install, and Installomatic doesn't restart devices. It says so, changes
-  nothing and exits 1. By hand: uninstall Citrix, restart, then run with `-InstallIfMissing`.
+- **It won't move a device to ARM64 from another build, or update the ARM64 preview.** Citrix
+  requires an uninstall, a restart and then a clean install, and Installomatic doesn't restart
+  devices. It says so, changes nothing and exits 1. By hand: uninstall Citrix, restart, then run with
+  `-InstallIfMissing`.
+- **It won't move 32-bit to 64-bit on x64 devices either.** Citrix does that in place
+  ([Citrix's 64-bit FAQ](https://docs.citrix.com/us/en/citrix-workspace-app-for-windows/2610/transition-to-64-bit-faq.html));
+  Installomatic's swap would uninstall first.
 - As of 2610, Citrix lists the native ARM64 plugins for Teams, Zoom and Webex optimization as "TBD".
   Check that before moving people who rely on them off the emulated build.
 - Only an open session counts as "app open". Citrix's background processes run all the time.

@@ -55,7 +55,7 @@ function Invoke-Installomatic {
     $script:ImExitCode = 0; return
   }
   # Some vendors don't allow some changes (see the label's Block).
-  $why = if ($L.Block) { & $L.Block $plan.Action $inst }
+  $why = if ($L.Block) { & $L.Block $plan.Action $inst $rel.Arch }
   if ($why) { Write-Output "Not supported: $why" }
   if ($ReportOnly) { Write-Output 'Report only: nothing changed.'; $script:ImExitCode = 0; return }
   if ($why) { Write-Output 'Nothing changed.'; return }
