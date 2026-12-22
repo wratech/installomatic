@@ -20,10 +20,10 @@ Downloading https://cdn.zoom.us/prod/7.2.5.51704/arm64/ZoomInstallerFull.msi
 Signature Valid: CN="Zoom Communications, Inc.", O="Zoom Communications, Inc.", ...
 Uninstalling Zoom Workplace (32-bit) 6.6.11.23272 (x86).
 Running: "C:\Windows\System32\msiexec.exe" /x {...} /qn /norestart
-Exit code: 0
+Exit code: 0 (after 20s)
 Installing Zoom Workplace 7.2.5.51704 (arm64).
 Running: "C:\Windows\System32\msiexec.exe" /i "C:\Windows\Temp\Installomatic-1a2b3c4d\ZoomInstallerFull.msi" /qn /norestart ZoomAutoUpdate=1
-Exit code: 0
+Exit code: 0 (after 20s)
 Installed: Zoom Workplace (ARM64) 7.2.5.51704 (arm64) at C:\Program Files\Zoom\bin\Zoom.exe.
 ```
 

@@ -64,6 +64,7 @@ function Invoke-ImProcess {
   # behind, so an installer that starts the app's background processes would never return.
   $start = @{ FilePath = $FilePath; PassThru = $true; WindowStyle = 'Hidden' }
   if ($Arguments) { $start.ArgumentList = $Arguments }
+  $clock = [Diagnostics.Stopwatch]::StartNew()
   $p = Start-Process @start
   $null = $p.Handle      # without this, PowerShell 5.1 can lose the exit code
   if (-not $p.WaitForExit([int]($script:ImProcessMinutes * 60000))) {
@@ -71,7 +72,7 @@ function Invoke-ImProcess {
     throw "'$(Split-Path $FilePath -Leaf)' was still running after $script:ImProcessMinutes minutes. It was left running."
   }
   $script:ImLastExitCode = $p.ExitCode
-  Write-Output "Exit code: $($p.ExitCode)"
+  Write-Output ("Exit code: {0} (after {1:n0}s)" -f $p.ExitCode, $clock.Elapsed.TotalSeconds)
 }
 
 function Get-ImUninstallCommand {

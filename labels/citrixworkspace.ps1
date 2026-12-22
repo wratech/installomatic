@@ -12,7 +12,11 @@
   Detect        = @{
     DisplayName  = '^Citrix Workspace \d'
     Exclude      = 'Inside|Plugin|Add-in'
-    Exe          = @('{ProgramFiles}\Citrix\ICA Client\wfica32.exe', '{ProgramFilesX86}\Citrix\ICA Client\wfica32.exe')
+    # The first two are the MSI's own defaults; the rest cover a setup that puts it in the entry's folder.
+    Exe          = @('{ProgramFiles}\Citrix\ICA Client\wfica32.exe', '{ProgramFilesX86}\Citrix\ICA Client\wfica32.exe',
+                     '{InstallDir}\ICA Client\wfica32.exe', '{InstallDir}\wfica32.exe',
+                     '{ProgramFiles}\Citrix\Citrix Workspace *\ICA Client\wfica32.exe',
+                     '{ProgramFiles}\Citrix\Citrix Workspace *\wfica32.exe')
     # The exes carry their own component versions (wfica32.exe 26.3.20.5 in package 26.3.20.31), so
     # compare the entry's version, as Citrix's own catalog does. The exe still decides the architecture.
     VersionField = 'DisplayVersion'
